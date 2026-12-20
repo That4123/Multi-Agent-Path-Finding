@@ -43,3 +43,5 @@ report/main.pdf
 .idea/
 *.swp
 *.swo
+
+specs/

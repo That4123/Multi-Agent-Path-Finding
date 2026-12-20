@@ -10,3 +10,36 @@ results/*.gif
 results/*.mp4
 
 .ipynb_checkpoints/
+
+# =========================
+# LaTeX temporary files
+# =========================
+*.aux
+*.log
+*.out
+*.toc
+*.lof
+*.lot
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.bbl
+*.blg
+*.bcf
+*.run.xml
+*.nav
+*.snm
+*.vrb
+
+# =========================
+# LaTeX generated PDF
+# =========================
+report/main.pdf
+
+# =========================
+# Editor
+# =========================
+.vscode/
+.idea/
+*.swp
+*.swo

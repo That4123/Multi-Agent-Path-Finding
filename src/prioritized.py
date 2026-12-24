@@ -1,9 +1,12 @@
 """Baseline solver: Prioritized Planning, and the independent A* lower bound.
 
-Prioritized Planning plans one robot at a time. Each robot takes the shortest
+Prioritized Planning plans one robot at a time. Each robot takes the cheapest
 path that avoids the robots planned before it, and is never replanned. This is
 fast, but it is neither optimal nor complete: an early robot can block a later
 one even when the whole problem has a solution.
+
+This is Cooperative A* (CA*) from Silver (2005), with the true-distance
+heuristic of Hierarchical Cooperative A* (HCA*).
 """
 
 from src.space_time_astar import (
@@ -46,7 +49,7 @@ def prioritized_planning(map_data, starts, goals, order=None):
 
 
 def independent_lower_bound(map_data, starts, goals):
-    """Sum of every robot's shortest path when it ignores all other robots.
+    """Total cost if every robot ignores the others and takes its cheapest path.
 
     No valid solution can have a smaller sum of costs. Returns None if some
     robot cannot reach its goal at all.
@@ -54,7 +57,7 @@ def independent_lower_bound(map_data, starts, goals):
     if set(starts) != set(goals):
         raise ValueError("Starts and goals must have the same agent IDs")
 
-    total = 0
+    total = 0.0
     for agent, start in starts.items():
         distance = distances_to_goal(map_data, goals[agent]).get(tuple(start))
         if distance is None:

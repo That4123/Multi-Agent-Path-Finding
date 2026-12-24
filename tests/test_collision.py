@@ -49,7 +49,7 @@ def find_errors(map_data, paths, starts, goals):
                 errors.append(f"robot {agent}: wall at time {t}")
             if t > 0:
                 before_x, before_y = path[t - 1]
-                if abs(x - before_x) + abs(y - before_y) > 1:
+                if max(abs(x - before_x), abs(y - before_y)) > 1:
                     errors.append(f"robot {agent}: illegal move at time {t}")
 
     agents = list(full)
@@ -83,6 +83,12 @@ def test_accepts_a_correct_solution():
     assert check({0: [(0, 0), (1, 0)], 1: [(0, 2), (1, 2), (2, 2)]}) == []
 
 
+def test_diagonal_moves_are_allowed():
+    assert check({0: [(0, 0), (1, 1)]}) == []
+    assert check({0: [(0, 0), (1, 1)]}, grid(".@", "@.")) == []  # sneaking
+    assert check({0: [(0, 0), (1, 1)], 1: [(1, 0), (0, 1)]}) == []  # crossing
+
+
 def test_following_and_rotating_are_allowed():
     assert check({0: [(1, 0), (2, 0)], 1: [(0, 0), (1, 0)]}) == []
     assert check({
@@ -101,8 +107,10 @@ def test_following_and_rotating_are_allowed():
     # Robot 0 is parked on (1, 0) when robot 1 drives through it.
     ({0: [(1, 0)], 1: [(0, 0), (1, 0), (2, 0)]},
      "robots 0, 1: vertex at time 1"),
-    ({0: [(0, 0), (1, 1)]}, "robot 0: illegal move at time 1"),
+    ({0: [(0, 0), (1, 1)], 1: [(1, 1), (0, 0)]},
+     "robots 0, 1: swap at time 1"),
     ({0: [(0, 0), (2, 0)]}, "robot 0: illegal move at time 1"),
+    ({0: [(0, 0), (1, 2)]}, "robot 0: illegal move at time 1"),
     ({0: [(0, 0), (-1, 0)]}, "robot 0: wall at time 1"),
 ])
 def test_detects_errors(paths, message):
@@ -150,5 +158,5 @@ def test_every_registered_solver_is_collision_free(name):
         assert find_errors(map_data, paths, starts, goals) == []
         # The validator used by the benchmark must agree.
         assert validate_solution(
-            map_data, paths, starts, goals, diagonal=False
+            map_data, paths, starts, goals, diagonal=True
         ).valid

@@ -1,8 +1,9 @@
 
 """Register all team MAPF solvers."""
 
-from src.solver_registry import register_solver
+from src.ecbs import solve_ecbs
 from src.prioritized import prioritized_planning
+from src.solver_registry import register_solver
 
 
 register_solver(
@@ -11,11 +12,7 @@ register_solver(
 )
 
 
-# TODO: Register TV1
-# register_solver("TV1", tv1_adapter)
-
 # TODO: Register TV2
 # register_solver("TV2", tv2_adapter)
 
-# TODO: Register TV3
-# register_solver("TV3", tv3_adapter)
+register_solver("ECBS", solve_ecbs)

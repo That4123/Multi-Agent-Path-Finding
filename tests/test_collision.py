@@ -128,8 +128,16 @@ def test_detects_missing_robot_and_wrong_endpoints():
     ]
 
 
+def passes_a_corner(map_data, path):
+    """Does a diagonal move of this path touch the corner of an obstacle?"""
+    return any(
+        not map_data.is_walkable(x1, y2) or not map_data.is_walkable(x2, y1)
+        for (x1, y1), (x2, y2) in zip(path, path[1:])
+    )
+
+
 def solvable_instances(count, seed=2026):
-    """Small random problems that certainly have a solution."""
+    """Small random problems that every solver must be able to solve."""
     rng = random.Random(seed)
     while count > 0:
         map_data = grid(*(
@@ -142,9 +150,13 @@ def solvable_instances(count, seed=2026):
         ]
         starts = dict(enumerate(rng.sample(cells, 5)))
         goals = dict(enumerate(rng.sample(cells, 5)))
-        # CBS never stops on unsolvable problems, so keep only problems that
-        # Prioritized Planning can solve.
-        if prioritized_planning(map_data, starts, goals) is not None:
+        # CBS never stops on unsolvable problems, so keep only problems with a
+        # known solution. It must not pass a corner, so that solvers which
+        # forbid this can also be checked for collisions.
+        paths = prioritized_planning(map_data, starts, goals)
+        if paths is not None and not any(
+            passes_a_corner(map_data, path) for path in paths.values()
+        ):
             count -= 1
             yield map_data, starts, goals
 

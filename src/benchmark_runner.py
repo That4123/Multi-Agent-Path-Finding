@@ -5,6 +5,7 @@ import csv
 import time
 import multiprocessing as mp
 from pathlib import Path
+from queue import Empty
 
 from src.solution_validator import validate_solution
 from src.solution_metrics import solution_cost, optimality_gap
@@ -51,28 +52,34 @@ def execute_solver(
 
     start_time = time.perf_counter()
     process.start()
-    process.join(timeout_sec)
-
-    runtime = time.perf_counter() - start_time
-
-    if process.is_alive():
-        process.terminate()
-        process.join()
-        queue.close()
-
-        return "TIMEOUT", None, runtime, "Timeout exceeded"
-
+    deadline = start_time + timeout_sec
+    # Drain the queue before joining: a child can block flushing a large result.
     try:
-        status, payload = queue.get(timeout=1)
-    except Exception:
-        status, payload = "ERROR", "Solver process exited without result"
+        while True:
+            remaining = deadline - time.perf_counter()
+            try:
+                status, payload = queue.get(timeout=max(0, min(remaining, 0.05)))
+                break
+            except Empty:
+                if time.perf_counter() >= deadline:
+                    return "TIMEOUT", None, time.perf_counter() - start_time, "Timeout exceeded"
+                if not process.is_alive():
+                    try:
+                        status, payload = queue.get_nowait()
+                    except Empty:
+                        status, payload = "ERROR", "Solver process exited without result"
+                    break
 
-    queue.close()
-
-    if status == "ERROR":
-        return "ERROR", None, runtime, payload
-
-    return "OK", payload, runtime, ""
+        runtime = time.perf_counter() - start_time
+        if status == "ERROR":
+            return "ERROR", None, runtime, payload
+        return "OK", payload, runtime, ""
+    finally:
+        process.join(max(0, deadline - time.perf_counter()))
+        if process.is_alive():
+            process.terminate()
+            process.join()
+        queue.close()
 
 
 def run_benchmark(

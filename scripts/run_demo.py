@@ -47,7 +47,11 @@ def parse_args():
         default=config.OUTPUT_GIF
     )
 
-    return parser.parse_args()
+    parser.add_argument("--weight", type=float, help="ECBS weight (default: 1.10)")
+    args = parser.parse_args()
+    if args.weight is not None and args.algorithm != "ECBS":
+        parser.error("--weight requires --algorithm ECBS")
+    return args
 
 
 def main():
@@ -81,7 +85,11 @@ def main():
     solver = get_solver(args.algorithm)
 
     start_time = time.perf_counter()
-    paths = solver(map_data, starts, goals)
+    if args.algorithm == "ECBS":
+        weight = 1.10 if args.weight is None else args.weight
+        paths = solver(map_data, starts, goals, w=weight, diagonal=args.diagonal)
+    else:
+        paths = solver(map_data, starts, goals)
     runtime = time.perf_counter() - start_time
 
     if paths is None:

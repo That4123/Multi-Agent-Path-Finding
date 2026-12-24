@@ -1,0 +1,15 @@
+﻿dataset,algorithm,map_name,scenario_id,agents,trial,status,runtime_sec,soc,errors,scenario_file,weight,diagonal,timeout_sec,independent_lower_bound,optimal_soc,optimal_reference,gap_vs_optimal_pct,gap_vs_independent_lb_pct
+custom_tiny,ECBS,tiny,0,30,1,SUCCESS,1.9439397000242025,525.3158005400379,,data\custom\tiny.scen,1.1,True,60.0,524.4873734152917,,,,0.15794987005154465
+movingai_random_1,ECBS,tiny,0,30,1,SUCCESS,1.6175985999871045,607.6000717874998,,data\movingAI\scen-random\random-32-32-10-random-1.scen,1.1,True,60.0,602.4284989122459,,,,0.8584542206405859
+custom_tiny,ECBS,tiny,0,40,1,SUCCESS,5.912920999980997,731.6833329081851,,data\custom\tiny.scen,1.1,True,60.0,726.2691193458119,,,,0.7454831023588173
+movingai_random_1,ECBS,tiny,0,40,1,SUCCESS,3.4525226000114344,796.6955262170047,,data\movingAI\scen-random\random-32-32-10-random-1.scen,1.1,True,60.0,788.4528855298855,,,,1.0454195600514138
+custom_tiny,ECBS,tiny,0,50,1,SUCCESS,6.7468416999909095,910.8082245892128,,data\custom\tiny.scen,1.1,True,60.0,901.9797974644666,,,,0.9787832443213904
+movingai_random_1,ECBS,tiny,0,50,1,SUCCESS,4.864030400000047,948.920922961421,,data\movingAI\scen-random\random-32-32-10-random-1.scen,1.1,True,60.0,937.2640687119286,,,,1.243710778917642
+custom_tiny,ECBS,tiny,0,60,1,SUCCESS,7.719440900022164,1141.016377390926,,data\custom\tiny.scen,1.1,True,60.0,1127.3595231414336,,,,1.2114018615318956
+movingai_random_1,ECBS,tiny,0,60,1,SUCCESS,6.960268900031224,1132.6021638285529,,data\movingAI\scen-random\random-32-32-10-random-1.scen,1.1,True,60.0,1116.7026688919411,,,,1.4237894633482133
+custom_tiny,ECBS,tiny,0,70,1,SUCCESS,24.696441699983552,1271.555482634327,,data\custom\tiny.scen,1.1,True,60.0,1249.999133448223,,,,1.7245091303894948
+movingai_random_1,ECBS,tiny,0,70,1,SUCCESS,15.339162199990824,1310.4844148224615,,data\movingAI\scen-random\random-32-32-10-random-1.scen,1.1,True,60.0,1284.8986283848346,,,,1.9912688730774957
+custom_tiny,ECBS,tiny,0,80,1,SUCCESS,26.462372899986804,1465.9940828143397,,data\custom\tiny.scen,1.1,True,60.0,1432.3372285648472,,,,2.3497856215896475
+movingai_random_1,ECBS,tiny,0,80,1,SUCCESS,31.78296839998802,1514.5798692519666,,data\movingAI\scen-random\random-32-32-10-random-1.scen,1.1,True,60.0,1482.508801440101,,,,2.1632969585551107
+custom_tiny,ECBS,tiny,0,90,1,SUCCESS,39.49847950000549,1655.2905473706212,,data\custom\tiny.scen,1.1,True,60.0,1620.0479066835019,,,,2.175407316149475
+movingai_random_1,ECBS,tiny,0,90,1,SUCCESS,27.099006799980998,1800.55757467538,,data\movingAI\scen-random\random-32-32-10-random-1.scen,1.1,True,60.0,1762.3860018001262,,,,2.1659030902574576

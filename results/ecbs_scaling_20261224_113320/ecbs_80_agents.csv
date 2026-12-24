@@ -1,0 +1,2 @@
+algorithm,map_name,scenario_id,agents,trial,status,runtime_sec,soc,errors,scenario_file,weight,diagonal,timeout_sec,independent_lower_bound,optimal_soc,optimal_reference,gap_vs_optimal_pct,gap_vs_independent_lb_pct
+ECBS,tiny,0,80,1,SUCCESS,26.462372899986804,1465.9940828143397,,data\custom\tiny.scen,1.1,True,60.0,1432.3372285648472,,,,2.3497856215896475

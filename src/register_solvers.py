@@ -2,7 +2,7 @@
 """Register all team MAPF solvers."""
 
 from src.solver_registry import register_solver
-from src.simple_solver import prioritized_planning
+from src.prioritized import prioritized_planning
 
 
 register_solver(

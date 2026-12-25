@@ -103,6 +103,30 @@ Its solution cost is bounded by:
 Cost(ECBS) \leq w \cdot Cost(OPT)
 \]
 
+Run the ECBS demo and the six-weight study from the repository root:
+
+```bash
+python -m scripts.run_demo --algorithm ECBS --weight 1.10 --agents 5 --no-animate
+python -m scripts.run_ecbs_study
+```
+
+Both commands default to eight directions. Add `--no-diagonal` for a
+four-neighbor run. To save the animation, replace `--no-animate` with
+`--animate --output results/ecbs_demo.gif`. For a larger paired study, pass
+`--map`, repeat `--scen` once per scenario file, and set `--agents` and
+`--output`. Each file contributes the same first `--agents` rows to every
+weight. The study defaults to a 60-second timeout and separates the gap to
+optimal SOC from the gap to the independent shortest-path lower bound.
+
+For the TV3 presentation, explain how OPEN supplies the lower bound and
+FOCAL prioritizes fewer conflicts, then show the animation and compare SOC
+and runtime on the same instance. Once the team's optimal CBS is registered,
+include it with `--cbs NAME`, using identical movement rules for both solvers.
+If CBS or the warehouse dataset is unavailable, present the ECBS demo on
+bundled data and mark the warehouse comparison as unmeasured. `ECBS w=1`
+is not a separate CBS runtime baseline, and a timeout is not proof of
+infeasibility.
+
 ### TV4 – ICBS with Bypass
 
 ICBS improves CBS through techniques such as conflict prioritization and bypassing.

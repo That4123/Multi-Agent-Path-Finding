@@ -1,16 +1,165 @@
-
 \section{Introduction}
 \label{sec:introduction}
 
 \subsection{Background and Motivation}
 
+Finding a path for one robot is a well-understood problem: on a known map, a
+search algorithm such as A* finds a shortest path. Many real systems, however,
+need a whole group of agents to move at the same time. In an automated
+warehouse, for example, many robots carry goods through the same narrow aisles.
+The same problem appears in traffic control, robotics, aviation and video games
+\cite{sharon2015cbs,stern2019mapf}.
+
+Planning each robot alone is not enough. If every robot simply follows its own
+shortest path, two robots may need the same cell at the same moment, or may
+meet head-on in a corridor that is too narrow to pass. Letting robots plan
+alone and repair their routes when they are about to collide does not solve the
+problem either, because in crowded areas they can block each other again and
+again \cite{silver2005cooperative}. The paths must therefore be coordinated in
+both space and time. This task is called Multi-Agent Path Finding (MAPF).
+
+MAPF is hard because the number of possible combinations grows very quickly.
+On our grid, one agent has up to 9 choices per timestep: wait, or move to one of
+8 neighboring cells. A group of $k$ agents therefore has up to $9^k$ joint
+choices, which is already about $3.5$ billion for 10 agents. In general,
+finding a solution with the smallest total cost is NP-hard
+\cite{sharon2015cbs}. For this reason, many algorithms have been proposed, and
+they make different trade-offs between solution quality, running time and the
+guarantees they give. Understanding and measuring these trade-offs is the
+motivation of this project.
+
 \subsection{Problem Statement}
+
+This section describes the problem and all of its rules in plain words.
+Section~\ref{subsec:formulation} gives the formal definition.
+
+\paragraph{Input.}
+The input is a grid map and a group of agents. Every cell of the map is either
+free or blocked by an obstacle, and the map never changes. Each agent has its
+own start cell and its own goal cell, and both are free. These pairs are fixed
+in the input: an agent must reach its own goal, and agents cannot exchange
+goals, even if an exchange would make the paths shorter. No two agents share a
+start, and no two agents share a goal. However, the goal of one agent may be the
+start of another agent.
+
+\paragraph{Movement.}
+Time advances in steps, and all agents act at the same time. In every timestep,
+an agent does exactly one of the following:
+\begin{itemize}
+  \item it waits in its current cell;
+  \item it moves straight: up, down, left or right;
+  \item it moves diagonally to one of the 4 diagonal neighbors.
+\end{itemize}
+Every action takes one timestep. An agent cannot leave the map, enter an
+obstacle or jump over a cell. For a diagonal move, only the target cell must be
+free, and the two cells beside the move do not matter. An agent may therefore
+cut the corner of an obstacle. It may even pass between two obstacles that
+touch only at their corners, as shown in Figure~\ref{fig:moves}.
+
+\paragraph{Collisions.}
+Two situations are forbidden:
+\begin{itemize}
+  \item \textbf{Vertex conflict:} two agents are in the same cell at the same
+        time.
+  \item \textbf{Swapping conflict:} two agents exchange their cells in the same
+        timestep, either straight or diagonally.
+\end{itemize}
+All other combinations of moves are allowed. An agent may enter a cell in the
+same timestep in which another agent leaves it, so agents can follow each other
+closely. Three or more agents may rotate in a circle. Two agents may also cross
+each other diagonally, because they never share a cell and do not swap cells.
+
+\paragraph{Reaching the goal.}
+An agent that has finished stays on its goal and keeps blocking that cell for
+the other agents. An agent may also reach its goal early, leave it to let
+another agent pass, and come back later. Only its last arrival counts as the end
+of its path.
+
+\paragraph{Objective.}
+The task is to find one path for each agent so that every agent reaches its
+goal and no conflict occurs. A straight move or a wait costs $1$, and a
+diagonal move costs $\sqrt{2}$. Waiting on the goal after the last arrival is
+free. Among all solutions, we look for one with a small \emph{sum of costs},
+which is the total cost of all paths.
+
+\paragraph{Main question.}
+This report asks how different MAPF algorithms balance solution quality against
+running time as the number of agents grows.
 
 \subsection{Project Objectives}
 
+The project has four objectives:
+\begin{enumerate}
+  \item \textbf{Study the theory.} Define MAPF formally, and analyze how hard it
+        is and what each algorithm guarantees.
+  \item \textbf{Implement four algorithms.} These are Prioritized Planning,
+        Conflict-Based Search (CBS), Enhanced CBS (ECBS), and Improved CBS
+        (ICBS) with bypass. We implement the core of each algorithm without
+        using existing MAPF solvers.
+  \item \textbf{Evaluate them fairly.} All algorithms run on the same maps and
+        scenarios of the public MovingAI benchmark \cite{stern2019mapf}, with
+        the same movement rules and the same time limit. We measure success
+        rate, running time, sum of costs and the gap to the optimal cost or to
+        a lower bound.
+  \item \textbf{Compare them.} From the results, we discuss which algorithm
+        suits which situation.
+\end{enumerate}
+
 \subsection{Scope and Assumptions}
 
+We study MAPF on two-dimensional grids with 8 directions of movement.
+Table~\ref{tab:mapf_variant} in Section~\ref{subsec:mapf} lists the exact rules.
+We assume that the map, all starts and all goals are known in advance, and that
+one central planner computes all paths before the agents start to move.
+
+The following topics are outside the scope of this project:
+\begin{itemize}
+  \item \textbf{Robot dynamics.} An agent is always in exactly one cell. Its
+        size, speed and turning are ignored, so we do not study motion planning.
+        This simplification matters: real robots with a body could touch an
+        obstacle, or each other, in some of the diagonal moves that we allow.
+  \item \textbf{Delays.} Agents follow their paths exactly. Plans that stay
+        safe when an agent is late are not considered.
+  \item \textbf{Other goal rules.} We do not study anonymous MAPF, where any
+        agent may take any goal \cite{stern2019mapf}, or variants in which an
+        agent has several goals or receives a new goal after it arrives.
+\end{itemize}
+
+The experiments use three types of maps: a random grid, a warehouse and a game
+map. All algorithms are written in Python. Their running times can be compared
+with each other, but not directly with published results of programs written in
+other languages.
 
 \subsection{Project Contributions}
 
+The main contributions of the group are:
+\begin{itemize}
+  \item an implementation of four MAPF algorithms behind one common interface:
+        Prioritized Planning with Space-Time A* and a Reservation Table, CBS,
+        ECBS, and ICBS with bypass;
+        \todo{Check when the code is final: CBS is merged, ICBS is a full
+        solver, and all four follow Table~\ref{tab:mapf_variant}.}
+  \item a common framework that reads the benchmark maps and scenarios, runs
+        every algorithm with a time limit, checks every solution, and animates
+        the paths;
+  \item collision tests that check the paths of every algorithm independently
+        of the algorithm's own code;
+  \item an experimental comparison of the four algorithms on three maps.
+        \todo{Add the main finding in one sentence.}
+\end{itemize}
+
+Appendix~\ref{sec:team_contributions} lists the work of each member.
+
 \subsection{Report Organization}
+
+The rest of this report is organized as follows.
+Section~\ref{sec:theoretical_background} defines the MAPF problem and introduces
+the search methods that the algorithms build on.
+Section~\ref{sec:mapf_algorithms} explains the four algorithms and compares
+their theoretical properties.
+Section~\ref{sec:system_design_and_implementation} describes the design of our
+program. Section~\ref{sec:experimental_setup} presents the maps, parameters and
+metrics of the experiments, and Section~\ref{sec:experimental_result} discusses
+the results. Section~\ref{sec:conclusion_and_future_work} concludes the report
+and suggests future work. The appendices list the contributions of each member
+and the AI tools we used.

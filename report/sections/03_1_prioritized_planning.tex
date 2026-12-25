@@ -1,2 +1,14 @@
 \subsection{Prioritized Planning}
 \label{subsec:prioritized_planning}
+
+\todo{Idea and pseudocode. Compare LRA*, CA*, HCA* and WHCA* briefly: ours is CA* with the true-distance heuristic of HCA*. Cite \cite{silver2005cooperative}. Read: Silver p.~1--4; our \code{src/prioritized.py}.}
+
+\todo{Reservation Table: what it stores, and why each check takes $O(1)$ time on average. Read: Silver, Cooperative A* (p.~2); class \code{ReservationTable} in \code{src/space\_time\_astar.py}.}
+
+\todo{Correctness: why the returned paths never collide. No paper: read \code{is\_allowed} and \code{can\_park} in \code{src/space\_time\_astar.py}.}
+
+\todo{Weaknesses: not complete and not optimal. Show that both orders fail on Example~\ref{ex:swap}. Read: Silver, end of Cooperative A* (p.~2) and start of Windowed HCA* (p.~3); Sharon \S3.2.1 (p.~4--5).}
+
+\todo{Worst-case time and memory. No paper: we work it out from \code{space\_time\_astar} in our code.}
+
+\todo{Design choices: the heuristic and the order of the agents, with a small ablation. Read: Silver, results (p.~4--6).}

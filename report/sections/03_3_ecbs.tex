@@ -1,2 +1,59 @@
 \subsection{Enhanced CBS – ECBS}
 \label{subsec:ecbs}
+
+Enhanced Conflict-Based Search (ECBS) preserves the two-level constraint tree
+of CBS but admits paths longer than the individual shortest paths to reduce
+conflicts \cite{barer2014ecbs}. The objective is sum of costs (SOC). Agents
+may wait or move to valid neighbors; they continue to occupy their goals after
+their paths end without incurring additional cost. The default grid allows
+cardinal and diagonal steps costing $1$ and $\sqrt{2}$, respectively, and
+disallows corner cutting. Waiting costs $1$. The four-neighbor mode uses unit
+costs for all actions.
+
+\paragraph{Low-level focal search.}
+A state is a position and timestep. OPEN is ordered by $f=g+h$, where $h$
+is the shortest static distance to the goal. FOCAL contains OPEN states with
+$f(n)\leq w f_{\min}$, where $f_{\min}$ is the minimum OPEN key before
+selection. Within FOCAL, the search prefers fewer predicted vertex and swap
+conflicts with the other agents' current paths. These paths are not hard
+reservations. A goal state is accepted only if permanent occupancy satisfies
+the remaining constraints. The search returns both a path $p_i$ and the
+selection-time bound $f_{\min,i}$. For the constrained individual optimum
+$c_i^*$, these values satisfy
+\[
+  f_{\min,i} \leq c_i^* \leq c(p_i) \leq w f_{\min,i}.
+\]
+
+\paragraph{High-level focal search.}
+A constraint-tree node $N$ stores its paths and low-level bounds. Define
+$LB(N)=\sum_i f_{\min,i}(N)$ and $SOC(N)=\sum_i c(p_i(N))$. OPEN is ordered
+by $LB(N)$ and the FOCAL admission rule is
+\[
+  N \in \mathrm{FOCAL}
+  \quad\Longleftrightarrow\quad
+  N \in \mathrm{OPEN} \ \text{and}\ SOC(N) \leq
+  w \min_{M\in\mathrm{OPEN}} LB(M).
+\]
+The minimum on the right is a lower bound, not the minimum current SOC
+\cite{li2021eecbs}. Inside FOCAL, the implementation prioritizes the
+number of distinct conflicting agent pairs, then SOC. Multiple collisions
+between a pair contribute only one to this heuristic. The first detected
+conflict is split into two constraints. Each child replans one agent and
+inherits the other paths and bounds.
+
+\paragraph{Quality guarantee.}
+Every valid solution satisfies at least one of the two constraints from a
+split. Thus, before selection, OPEN still contains a node consistent with
+an optimal joint solution. The minimum OPEN bound is therefore at most the
+optimal SOC $C^*$. When a conflict-free node is selected from FOCAL,
+$SOC(N)\leq w\min_{M\in\mathrm{OPEN}}LB(M)\leq wC^*$. The search levels
+share a lower bound; their factors do not multiply to $w^2$. A completed
+run with $w=1$ returns an optimal SOC. The bound does not guarantee that a
+run finishes within the benchmark timeout.
+
+\paragraph{Sensitivity to the weight.}
+The study uses $w\in\{1.00,1.01,1.05,1.10,1.20,1.50\}$ on paired instances.
+Increasing $w$ admits more candidates to FOCAL, but runtime and quality
+must be measured. The gap to the sum of independent shortest-path costs is
+reported separately from the gap to an optimal joint solution. See
+Section~\ref{sec:experimental_result} for the measured results.

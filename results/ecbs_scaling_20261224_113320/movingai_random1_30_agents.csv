@@ -1,0 +1,2 @@
+algorithm,map_name,scenario_id,agents,trial,status,runtime_sec,soc,errors,scenario_file,weight,diagonal,timeout_sec,independent_lower_bound,optimal_soc,optimal_reference,gap_vs_optimal_pct,gap_vs_independent_lb_pct
+ECBS,tiny,0,30,1,SUCCESS,1.6175985999871045,607.6000717874998,,data\movingAI\scen-random\random-32-32-10-random-1.scen,1.1,True,60.0,602.4284989122459,,,,0.8584542206405859

@@ -6,6 +6,17 @@
 \subsection{Runtime Comparison}
 \subsection{Solution Quality: SOC and Makespan}
 \subsection{Optimality and Suboptimality Analysis}
+
+\paragraph{ECBS smoke study.}
+We used the first five agents from the bundled \texttt{tiny.scen}, with
+eight-direction movement, one run per weight, and a 60-second timeout.
+All six weights returned a validated solution. In each case, the SOC was
+$83.527$ (rounded), equal to both the optimal SOC from ECBS with $w=1$
+and the independent shortest-path lower bound. This instance did not
+expose a quality trade-off as $w$ changed. The single measured runtime
+per weight includes subprocess overhead and does not support a speedup
+claim. We did not measure a head-to-head comparison against TV2's CBS on
+a warehouse instance in this run.
 \subsection{Scalability with Increasing Agent Counts}
 \subsection{ICBS Bypass Effectiveness}
 \subsection{Statistical Significance Analysis}

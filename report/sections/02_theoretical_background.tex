@@ -104,7 +104,8 @@ arrows are diagonal moves with cost $\sqrt{2}$. An agent may also wait.}
 \begin{definition}[MAPF instance]
 A MAPF instance consists of the graph $G=(V,E)$, a set of $k$ agents
 $A=\{a_1,\dots,a_k\}$, and for each agent $a_i$ a start $s_i\in V$ and a goal
-$g_i\in V$. All starts are different, and all goals are different.
+$g_i\in V$. All starts are different, and all goals are different. The goal
+$g_i$ belongs to agent $a_i$ only, so agents cannot exchange goals.
 \end{definition}
 
 \begin{definition}[Path]
@@ -175,12 +176,28 @@ numbers are the column $x$ and the row $y$.}
 
 \subsection{MAPF Constraints and Conflicts}
 \label{subsec:conflicts}
+
+\todo{Formal definitions and a figure of vertex and swapping conflicts, including an agent parked on its goal. Say what is allowed: following, rotating in a cycle, and crossing diagonal moves. Read: Stern \S2.1--2.2 (p.~2--3).}
+
 \subsection{Cost Functions: SOC and Makespan}
 \label{subsec:costs}
+
+\todo{Define the path cost, SOC and makespan. Explain why cost and time differ. Use Example~\ref{ex:swap}. Read: Stern \S2.3 and \S3.1 (p.~3); Sharon \S2.5 (p.~3).}
+
 \subsection{Single-Agent Pathfinding: A*}
 \label{subsec:astar}
+
+\todo{The evaluation function $f=g+h$, and what admissible and consistent mean. Cite Hart et al. (1968). Read: Red Blob Games, ``Introduction to A*'' (website, to learn it only); Sharon \S3.3.1 (p.~6).}
+
 \subsection{Space-Time A*}
 \label{subsec:space_time_astar}
+
+\todo{States $(x,y,t)$, the wait action, the true-distance heuristic, and why the search always stops. Cite \cite{silver2005cooperative}. Read: Silver, Cooperative A* and Hierarchical Cooperative A* (p.~2--3); our \code{src/space\_time\_astar.py}.}
+
 \subsection{Optimal and Bounded-Suboptimal Search}
 \label{subsec:bounded_suboptimal}
+
+\todo{Define complete, optimal and bounded-suboptimal with factor $w$, and lower bounds. Match the notation in Section~\ref{subsec:ecbs}. Read: EECBS \S1--2 (p.~1--3); Sharon \S5.1--5.2 (p.~11--13).}
+
+\todo{NP-hardness is required by the brief but has no section yet. Agree with Thanh who writes it. Yu and LaValle prove it for general graphs, not for grids. Read: Yu and LaValle \S II and Theorem 5 (p.~2--6); course slides S8, slides 12, 21, 35 and 37.}
 

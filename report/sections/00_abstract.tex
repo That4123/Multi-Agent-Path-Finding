@@ -1,5 +1,19 @@
 \begin{abstract}
-\todo{Write this last, when the results in Section~\ref{sec:experimental_result}
-are final. About half a page: the problem, the four algorithms, the
-experiments, the main results and the conclusion.}
+Multi-Agent Pathfinding (MAPF) asks how a group of agents can move through a
+shared environment at the same time, each to its own goal, without colliding.
+It appears in automated warehouses, robotics, traffic control and video games.
+In general, finding a solution with the smallest total cost is NP-hard, so
+solvers must balance solution quality against running time.
+
+In this assignment, we study and implement four algorithms: Prioritized Planning,
+based on Cooperative A*; Conflict-Based Search (CBS), which finds optimal
+solutions; Enhanced CBS (ECBS), whose cost is at most $w$ times the optimum;
+and ICBS with bypass, which avoids some unnecessary branching in CBS. All of
+them follow the same movement rules and minimize the sum of costs.
+
+We evaluate the algorithms on three maps from the public MovingAI benchmark,
+with 25 scenarios for each number of agents and a time limit of 60 seconds. We
+compare success rate, running time and solution cost.
+\todo{Main results: 2--3 sentences with numbers.}
+\todo{Conclusion: one sentence on which algorithm suits which situation.}
 \end{abstract}

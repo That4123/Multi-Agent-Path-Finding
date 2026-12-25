@@ -1,13 +1,19 @@
 """Kiểu dữ liệu dùng chung cho các bộ giải MAPF.
 
 Quy ước của dự án:
-- Tọa độ là (x, y). Robot đi 4 hướng hoặc đứng chờ, mỗi hành động tốn 1.
+- Luật di chuyển và chi phí theo src/space_time_astar.py: robot đi 8 hướng hoặc
+  đứng chờ; đi thẳng và chờ tốn 1, đi chéo tốn sqrt(2). Mọi hành động đều mất
+  đúng một bước thời gian, nên chi phí và thời gian là hai đại lượng khác nhau.
+- Tọa độ là (x, y).
 - path[t] là vị trí của robot ở thời điểm t.
 - Robot tới đích thì đứng lại đó và vẫn chiếm ô đích.
 """
 
 from dataclasses import dataclass
+from math import fsum
 from typing import Any, Dict, List, Optional, Tuple
+
+from src.solution_metrics import path_cost
 
 Position = Tuple[int, int]
 Path = List[Position]
@@ -58,17 +64,12 @@ class HighLevelNode:
 
     constraints: List[Constraint]
     solution: Dict[Any, Path]
-    cost: int
-
-
-def path_cost(path):
-    """Số bước để tới đích. Đường có T bước thì gồm T + 1 vị trí."""
-    return len(path) - 1
+    cost: float
 
 
 def sum_of_costs(solution):
     """Tổng chi phí của mọi robot."""
-    return sum(path_cost(path) for path in solution.values())
+    return fsum(path_cost(path) for path in solution.values())
 
 
 def position_at(path, time):

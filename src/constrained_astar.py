@@ -1,44 +1,17 @@
 """Tầng thấp của CBS: Space-Time A* cho một robot, tuân theo ràng buộc.
 
-Khác với space_time_astar trong simple_solver.py (né đường của robot khác),
+Khác với space_time_astar trong space_time_astar.py (né đường của robot khác),
 hàm ở đây chỉ quan tâm tới các ràng buộc của chính robot đang xét.
+Luật di chuyển, chi phí và heuristic dùng chung với src/space_time_astar.py.
 """
 
 import heapq
 import math
-from collections import Counter, deque
+from collections import Counter
+from itertools import count
 
 from src.core import position_at
-
-MOVES = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-ACTIONS = [(0, 0), *MOVES]  # gồm cả đứng chờ
-
-
-def neighbors(map_data, cell):
-    """Các ô kề đi được, theo 4 hướng."""
-    x, y = cell
-    for dx, dy in MOVES:
-        nxt = (x + dx, y + dy)
-        if map_data.is_walkable(*nxt):
-            yield nxt
-
-
-def distances_to_goal(map_data, goal):
-    """BFS từ đích: {ô: số bước ít nhất để tới đích}. Đây là heuristic h."""
-    if not map_data.is_walkable(*goal):
-        return {}
-
-    distance = {goal: 0}
-    queue = deque([goal])
-
-    while queue:
-        cell = queue.popleft()
-        for nxt in neighbors(map_data, cell):
-            if nxt not in distance:
-                distance[nxt] = distance[cell] + 1
-                queue.append(nxt)
-
-    return distance
+from src.space_time_astar import ACTIONS, EPSILON, distances_to_goal
 
 
 class OtherPaths:
@@ -73,12 +46,12 @@ class OtherPaths:
 
 
 def find_path(map_data, start, goal, constraints=(), h=None, other_paths=()):
-    """Tìm đường ngắn nhất thỏa mọi ràng buộc, hoặc None nếu không có.
+    """Tìm đường rẻ nhất thỏa mọi ràng buộc, hoặc None nếu không có.
 
     constraints: các Constraint của riêng robot này.
     h: kết quả distances_to_goal(map_data, goal), truyền vào để khỏi tính lại.
     other_paths: đường của các robot khác. Chỉ dùng để chọn giữa các đường
-        dài bằng nhau: ưu tiên đường ít va chạm. Độ dài kết quả không đổi.
+        có chi phí bằng nhau: ưu tiên đường ít va chạm. Chi phí không đổi.
     """
     if h is None:
         h = distances_to_goal(map_data, goal)
@@ -102,16 +75,19 @@ def find_path(map_data, start, goal, constraints=(), h=None, other_paths=()):
 
     others = OtherPaths(other_paths) if other_paths else None
 
-    # Phần tử heap: (f, số va chạm, -t, ô, trạng thái cha).
-    # f đứng đầu nên đường tìm được luôn ngắn nhất; số va chạm chỉ phá thế hòa.
-    # Mỗi hành động tốn 1 nên g luôn bằng t.
-    open_heap = [(h[start], 0, 0, start, None)]
-    fewest_conflicts = {(start, 0): 0}
+    # Phần tử heap: (f, số va chạm, h, thứ tự, g, thời điểm, ô, trạng thái cha).
+    # f đứng đầu nên đường tìm được luôn rẻ nhất; số va chạm chỉ phá thế hòa.
+    # Đi chéo tốn sqrt(2) nhưng vẫn mất một bước, nên phải lưu g tách khỏi thời
+    # điểm. f được làm tròn để sai số số thực không che mất thế hòa.
+    order = count()
+    open_heap = [
+        (round(h[start], 9), 0, h[start], next(order), 0.0, 0, start, None)
+    ]
+    best = {(start, 0): (0.0, 0)}  # trạng thái -> (g, số va chạm) tốt nhất
     parent = {}
 
     while open_heap:
-        _, conflicts, negative_time, cell, came_from = heapq.heappop(open_heap)
-        time = -negative_time
+        _, conflicts, _, _, g, time, cell, came_from = heapq.heappop(open_heap)
         state = (cell, time)
 
         if state in parent:
@@ -127,7 +103,7 @@ def find_path(map_data, start, goal, constraints=(), h=None, other_paths=()):
         next_time = time + 1
         x, y = cell
 
-        for dx, dy in ACTIONS:
+        for dx, dy, cost in ACTIONS:
             nxt = (x + dx, y + dy)
             next_state = (nxt, next_time)
 
@@ -137,18 +113,22 @@ def find_path(map_data, start, goal, constraints=(), h=None, other_paths=()):
             if (cell, nxt, next_time) in banned_moves:
                 continue
 
+            new_g = g + cost
             new_conflicts = conflicts
             if others is not None:
                 new_conflicts += others.count_conflicts(cell, nxt, next_time)
 
-            if new_conflicts >= fewest_conflicts.get(next_state, math.inf):
+            best_g, best_conflicts = best.get(next_state, (math.inf, math.inf))
+            if new_g > best_g + EPSILON:
+                continue
+            if new_g > best_g - EPSILON and new_conflicts >= best_conflicts:
                 continue
 
-            fewest_conflicts[next_state] = new_conflicts
-            heapq.heappush(
-                open_heap,
-                (next_time + h[nxt], new_conflicts, -next_time, nxt, state),
-            )
+            best[next_state] = (new_g, new_conflicts)
+            heapq.heappush(open_heap, (
+                round(new_g + h[nxt], 9), new_conflicts, h[nxt], next(order),
+                new_g, next_time, nxt, state,
+            ))
 
     return None
 

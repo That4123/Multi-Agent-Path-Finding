@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from itertools import combinations, count
 from typing import Any, Dict, Optional
 
-from src.constrained_astar import distances_to_goal, find_path
+from src.constrained_astar import find_path
 from src.core import (
     Conflict,
     Constraint,
@@ -18,6 +18,7 @@ from src.core import (
     Path,
     sum_of_costs,
 )
+from src.space_time_astar import distances_to_goal
 
 
 @dataclass
@@ -29,7 +30,7 @@ class CBSResult:
 
     status: str
     solution: Optional[Dict[Any, Path]] = None
-    cost: Optional[int] = None
+    cost: Optional[float] = None
     expanded: int = 0
     generated: int = 0
     runtime_sec: float = 0.0
@@ -102,7 +103,7 @@ def cbs(map_data, starts, goals, time_limit=None, avoid_conflicts=True):
     CBS có thể chạy mãi (Sharon et al. 2015, mục 5.2.2), nên hãy đặt giới hạn
     khi chưa chắc có nghiệm.
 
-    avoid_conflicts: khi có nhiều đường ngắn nhất, tầng thấp chọn đường ít
+    avoid_conflicts: khi có nhiều đường rẻ nhất, tầng thấp chọn đường ít
     va chạm với robot khác. Đặt False để đo tác dụng của nó (ablation); cả hai
     cách đều cho nghiệm tối ưu.
     """
@@ -143,16 +144,18 @@ def cbs(map_data, starts, goals, time_limit=None, avoid_conflicts=True):
         return path
 
     # OPEN xếp theo: chi phí, rồi số va chạm, rồi thứ tự tạo (FIFO).
+    # Chi phí được làm tròn để sai số của sqrt(2) không che mất thế hòa.
     open_heap = []
     order = count()
 
     def push(node, conflicts):
         heapq.heappush(
-            open_heap, (node.cost, len(conflicts), next(order), node, conflicts)
+            open_heap,
+            (round(node.cost, 9), len(conflicts), next(order), node, conflicts),
         )
         result.generated += 1
 
-    # Nút gốc: mỗi robot đi đường ngắn nhất, chưa có ràng buộc.
+    # Nút gốc: mỗi robot đi đường rẻ nhất, chưa có ràng buộc.
     root_solution = {}
     for agent in starts:
         path = replan(agent, [], root_solution)

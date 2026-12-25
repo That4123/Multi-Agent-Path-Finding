@@ -89,14 +89,14 @@ def measure(map_data, tasks, timeout, avoid_conflicts):
 
     status = result.status
     if result.solution is not None and not validate_solution(
-        map_data, result.solution, starts, goals, diagonal=False
+        map_data, result.solution, starts, goals, diagonal=True
     ).valid:
         status = "INVALID"
 
     return {
         "status": status,
         "runtime_sec": round(result.runtime_sec, 4),
-        "soc": result.cost if status == "SOLVED" else "",
+        "soc": round(result.cost, 6) if status == "SOLVED" else "",
         "expanded": result.expanded,
         "generated": result.generated,
         "low_level_pct": round(

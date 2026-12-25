@@ -2,6 +2,7 @@
 
 import heapq
 import itertools
+import math
 import random
 import unittest
 
@@ -13,12 +14,13 @@ from src.cbs import (
     solve_cbs,
     update_conflicts,
 )
-from src.constrained_astar import distances_to_goal, find_path, neighbors
-from src.core import Conflict, Constraint
+from src.constrained_astar import find_path
+from src.core import Conflict, Constraint, path_cost
 from src.movingai_parser import MovingAIMap
-from src.simple_solver import prioritized_planning
+from src.prioritized import prioritized_planning
 from src.solution_validator import validate_solution
 from src.solver_registry import get_solver
+from src.space_time_astar import distances_to_goal
 
 
 def grid(*rows):
@@ -32,6 +34,21 @@ def grid(*rows):
 OPEN_3X3 = grid("...", "...", "...")
 CORRIDOR = grid("...")
 POCKET = grid(".....", "@@.@@")
+SWAP = grid("....", "@.@@")  # Ví dụ "Swapping two agents" trong báo cáo
+DIAGONAL = math.sqrt(2)
+
+
+def neighbors(map_data, cell):
+    """8 ô xung quanh đi được. Viết riêng, không dùng lại MOVES của src."""
+    x, y = cell
+    return [
+        (i, j) for i in (x - 1, x, x + 1) for j in (y - 1, y, y + 1)
+        if (i, j) != cell and map_data.is_walkable(i, j)
+    ]
+
+
+def step_cost(u, v):
+    return DIAGONAL if u[0] != v[0] and u[1] != v[1] else 1.0
 
 
 def optimal_cost(map_data, starts, goals):
@@ -78,7 +95,10 @@ def optimal_cost(map_data, starts, goals):
                     for i, j in itertools.combinations(range(len(agents)), 2)
                 ):
                     continue
-                new_cost = cost + stop.count(False)
+                new_cost = cost + sum(
+                    step_cost(cells[i], c)
+                    for i, c in enumerate(nxt) if not stop[i]
+                )
                 f = new_cost + sum(h[i][c] for i, c in enumerate(nxt))
                 heapq.heappush(heap, (f, new_cost, nxt, stop))
     return None
@@ -92,8 +112,20 @@ class TestFindPath(unittest.TestCase):
 
     def test_heuristic_goes_around_obstacles(self):
         h = distances_to_goal(grid("...", ".@.", ".@."), (2, 2))
-        self.assertEqual(h[(0, 2)], 6)
+        # Đi chéo sát góc vật cản được phép.
+        self.assertAlmostEqual(h[(0, 2)], 2 + 2 * DIAGONAL)
         self.assertNotIn((1, 1), h)
+
+    def test_diagonal_between_two_obstacles_is_allowed(self):
+        path = find_path(grid(".@", "@."), (0, 0), (1, 1))
+        self.assertEqual(path, [(0, 0), (1, 1)])
+        self.assertAlmostEqual(path_cost(path), DIAGONAL)
+
+    def test_minimizes_cost_not_number_of_steps(self):
+        # Cấm (1, 1) lúc t = 1: chờ rồi đi chéo rẻ hơn đi vòng 4 bước thẳng.
+        ban = Constraint(0, (1, 1), None, 1)
+        path = find_path(OPEN_3X3, (0, 0), (2, 2), [ban])
+        self.assertAlmostEqual(path_cost(path), 2 + DIAGONAL)
 
     def test_vertex_constraint_forces_a_wait(self):
         ban = Constraint(0, (1, 0), None, 1)
@@ -115,12 +147,12 @@ class TestFindPath(unittest.TestCase):
 
     def test_prefers_fewer_conflicts_among_equally_short_paths(self):
         other = [(0, 1), (0, 1), (0, 1)]
-        path = find_path(OPEN_3X3, (0, 0), (1, 1), other_paths=[other])
-        self.assertEqual(path, [(0, 0), (1, 0), (1, 1)])
+        path = find_path(OPEN_3X3, (0, 0), (1, 2), other_paths=[other])
+        self.assertEqual(path, [(0, 0), (1, 1), (1, 2)])
 
-        # Đường duy nhất bị chặn: vẫn đi đường ngắn nhất, không đi vòng.
+        # Đường rẻ nhất duy nhất bị chặn: vẫn đi, không đi vòng.
         path = find_path(OPEN_3X3, (0, 0), (0, 2), other_paths=[other])
-        self.assertEqual(len(path) - 1, 2)
+        self.assertEqual(path, [(0, 0), (0, 1), (0, 2)])
 
     def test_unreachable_goal(self):
         self.assertIsNone(find_path(grid(".@."), (0, 0), (2, 0)))
@@ -149,6 +181,14 @@ class TestConflicts(unittest.TestCase):
             1: [(0, 0), (1, 0), (2, 0), (3, 0)],
         })
         self.assertEqual(found, [Conflict(0, 1, (2, 0), None, 2, "vertex")])
+
+    def test_diagonal_swap_is_a_conflict_but_crossing_is_not(self):
+        swap = {0: [(0, 0), (1, 1)], 1: [(1, 1), (0, 0)]}
+        self.assertEqual(
+            find_conflicts(swap), [Conflict(0, 1, (0, 0), (1, 1), 1, "edge")]
+        )
+        crossing = {0: [(0, 0), (1, 1)], 1: [(1, 0), (0, 1)]}
+        self.assertEqual(find_conflicts(crossing), [])
 
     def test_following_is_allowed(self):
         self.assertEqual(
@@ -192,29 +232,32 @@ class TestCBS(unittest.TestCase):
     def assert_solved(self, map_data, starts, goals, cost):
         result = cbs(map_data, starts, goals, time_limit=20)
         self.assertEqual(result.status, "SOLVED")
-        self.assertEqual(result.cost, cost)
+        self.assertAlmostEqual(result.cost, cost)
         check = validate_solution(
-            map_data, result.solution, starts, goals, diagonal=False
+            map_data, result.solution, starts, goals, diagonal=True
         )
         self.assertTrue(check.valid, check.errors)
         return result
 
     def test_crossing(self):
-        result = self.assert_solved(
-            OPEN_3X3, {0: (0, 1), 1: (1, 0)}, {0: (2, 1), 1: (1, 2)}, 5
+        # Một robot đi chéo hai lần để tránh ô giữa, robot kia đi thẳng.
+        self.assert_solved(
+            OPEN_3X3, {0: (0, 1), 1: (1, 0)}, {0: (2, 1), 1: (1, 2)},
+            2 + 2 * DIAGONAL,
         )
-        self.assertEqual(result.expanded, 2)
 
     def test_swap_that_prioritized_planning_cannot_solve(self):
-        starts, goals = {0: (0, 0), 1: (4, 0)}, {0: (4, 0), 1: (0, 0)}
-        self.assertIsNone(
-            prioritized_planning(POCKET, starts, goals, max_time=50)
-        )
-        self.assert_solved(POCKET, starts, goals, 11)
+        starts, goals = {0: (2, 0), 1: (3, 0)}, {0: (3, 0), 1: (2, 0)}
+        for order in ([0, 1], [1, 0]):
+            self.assertIsNone(
+                prioritized_planning(SWAP, starts, goals, order=order)
+            )
+        self.assert_solved(SWAP, starts, goals, 4 + 2 * DIAGONAL)
 
     def test_agent_must_leave_its_goal(self):
+        starts, goals = {0: (1, 0), 1: (0, 0)}, {0: (2, 0), 1: (3, 0)}
         self.assert_solved(
-            POCKET, {0: (1, 0), 1: (0, 0)}, {0: (2, 0), 1: (4, 0)}, 7
+            SWAP, starts, goals, optimal_cost(SWAP, starts, goals)
         )
 
     def test_agent_already_at_goal(self):
@@ -274,7 +317,7 @@ class TestCBS(unittest.TestCase):
                     map_data, starts, goals,
                     time_limit=20, avoid_conflicts=False,
                 )
-                self.assertEqual(plain.cost, best)
+                self.assertAlmostEqual(plain.cost, best)
             checked += 1
 
 

@@ -3,10 +3,184 @@
 \label{sec:theoretical_background}
 
 \subsection{Multi-Agent Path Finding (MAPF)}
+\label{subsec:mapf}
+
+Multi-Agent Path Finding (MAPF) is the problem of planning paths for several
+agents that move at the same time in the same environment. Every agent must
+reach its own goal, and no two agents may collide \cite{stern2019mapf}. With a
+single agent this is an ordinary shortest-path problem. The difficulty comes
+from the interaction between agents: the best path of one agent may block
+another agent, so the paths cannot simply be planned independently.
+
+Many variants of MAPF exist, and results are only comparable when they use the
+same rules. We follow the classical setting of Stern et al.
+\cite{stern2019mapf}: time is divided into timesteps, every action takes
+exactly one timestep, and every agent occupies exactly one cell at a time. The
+map, all starts and all goals are known before planning begins. Each agent has
+one fixed goal, so agents cannot exchange goals. We assume that agents follow
+their paths exactly, without delays.
+
+The classical setting still leaves some choices open.
+Table~\ref{tab:mapf_variant} lists the choices made in this project. One of them
+goes slightly beyond the classical setting: a diagonal move costs more than a
+straight move, although both take one timestep.
+
+\begin{table}[H]
+\centering
+\caption{The MAPF variant used in this report}
+\label{tab:mapf_variant}
+\tablefont
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}p{3.8cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Aspect} & \textbf{Choice} \\
+\midrule
+Environment & Two-dimensional grid with obstacles \\
+Actions & Wait, or move to one of the 8 neighboring cells \\
+Corner cutting & Allowed: only the cell an agent moves to must be free \\
+Forbidden conflicts & Vertex conflicts and swapping conflicts
+  (Section~\ref{subsec:conflicts}) \\
+Behavior at the goal & The agent stays on its goal and keeps blocking it \\
+Objective & Minimum sum of costs; a straight move or a wait costs $1$, a
+  diagonal move costs $\sqrt{2}$ (Section~\ref{subsec:costs}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
 \subsection{MAPF Problem Formulation}
+\label{subsec:formulation}
+
+\begin{definition}[Environment]
+Consider a grid of width $W$ and height $H$. A cell is written $(x,y)$, where
+$x$ is the column counted from the left and $y$ is the row counted from the
+top, both starting at $0$. Let $V$ be the set of cells without an obstacle.
+The environment is the undirected graph $G=(V,E)$ with
+\[
+  E=\bigl\{\{u,v\}\subseteq V \;:\;
+  \max(\abs{x_u-x_v},\abs{y_u-y_v})=1\bigr\}.
+\]
+\end{definition}
+
+Each cell therefore has at most 8 neighbors (Figure~\ref{fig:moves}a). An edge
+only requires that its two end cells are free. The other two cells beside a
+diagonal move do not matter, so an agent may cut the corner of an obstacle and
+may even pass between two diagonal obstacles (Figure~\ref{fig:moves}b).
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.45\textwidth}
+\centering
+\begin{tikzpicture}[scale=1.1]
+  \draw[gray] (0,0) grid (3,3);
+  \node[circle,draw,fill=blue!15,inner sep=2pt] (a) at (1.5,1.5) {$a$};
+  \draw[-{Stealth},thick] (a) -- (0.5,1.5);
+  \draw[-{Stealth},thick] (a) -- (2.5,1.5);
+  \draw[-{Stealth},thick] (a) -- (1.5,0.5);
+  \draw[-{Stealth},thick] (a) -- (1.5,2.5);
+  \draw[-{Stealth},thick,dashed] (a) -- (0.5,0.5);
+  \draw[-{Stealth},thick,dashed] (a) -- (0.5,2.5);
+  \draw[-{Stealth},thick,dashed] (a) -- (2.5,0.5);
+  \draw[-{Stealth},thick,dashed] (a) -- (2.5,2.5);
+\end{tikzpicture}
+\caption{Moves of an agent}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.45\textwidth}
+\centering
+\begin{tikzpicture}[scale=1.65]
+  \fill[black!70] (1,1) rectangle (2,2);
+  \fill[black!70] (0,0) rectangle (1,1);
+  \draw[gray] (0,0) grid (2,2);
+  \node[circle,draw,fill=blue!15,inner sep=2pt] (a) at (0.5,1.5) {$a$};
+  \draw[-{Stealth},thick,dashed] (a) -- (1.5,0.5);
+\end{tikzpicture}
+\caption{Passing between two obstacles}
+\end{subfigure}
+\caption{Allowed moves. Solid arrows are straight moves with cost $1$, dashed
+arrows are diagonal moves with cost $\sqrt{2}$. An agent may also wait.}
+\label{fig:moves}
+\end{figure}
+
+\begin{definition}[MAPF instance]
+A MAPF instance consists of the graph $G=(V,E)$, a set of $k$ agents
+$A=\{a_1,\dots,a_k\}$, and for each agent $a_i$ a start $s_i\in V$ and a goal
+$g_i\in V$. All starts are different, and all goals are different.
+\end{definition}
+
+\begin{definition}[Path]
+\label{def:path}
+A path of agent $a_i$ is a sequence of cells
+$p_i=\bigl(p_i(0),p_i(1),\dots,p_i(T_i)\bigr)$, where $p_i(t)$ is the cell of
+the agent at timestep $t$, such that
+\begin{enumerate}[label=(\roman*)]
+  \item $p_i(0)=s_i$ and $p_i(T_i)=g_i$;
+  \item for every $0\le t<T_i$, the agent either waits, $p_i(t+1)=p_i(t)$, or
+        moves along an edge, $\{p_i(t),p_i(t+1)\}\in E$.
+\end{enumerate}
+After its path ends, the agent stays on its goal: $p_i(t)=g_i$ for all
+$t>T_i$.
+\end{definition}
+
+The arrival time $T_i$ is the timestep at which the agent reaches its goal for
+the last time. An agent may visit its goal earlier and leave it again, because
+it sometimes has to make way for another agent.
+
+\begin{problem}[MAPF]
+\label{prob:mapf}
+Given a MAPF instance, find a set of paths $P=\{p_1,\dots,p_k\}$, one for each
+agent, such that no two paths are in conflict and the sum of costs
+\[
+  SOC(P)=\sum_{i=1}^{k}c(p_i)
+\]
+is as small as possible.
+\end{problem}
+
+A set of paths without conflicts is called a \emph{valid solution}. A valid
+solution with the smallest possible sum of costs is \emph{optimal}, and its
+cost is written $C^*$. Conflicts are defined in
+Section~\ref{subsec:conflicts} and the path cost $c(p_i)$ in
+Section~\ref{subsec:costs}.
+
+\begin{example}[Swapping two agents]
+\label{ex:swap}
+Figure~\ref{fig:swap_instance} shows a small instance that is used again in
+Section~\ref{subsec:prioritized_planning}. Agent $a_1$ must go from $(2,0)$ to $(3,0)$, and agent $a_2$ from
+$(3,0)$ to $(2,0)$. They cannot pass each other in the corridor. One valid
+solution is
+\begin{align*}
+  p_1&=\bigl((2,0),(1,1),(2,0),(3,0)\bigr),\\
+  p_2&=\bigl((3,0),(2,0),(1,0),(2,0)\bigr).
+\end{align*}
+Agent $a_1$ hides in the cell $(1,1)$. Agent $a_2$ first drives past its own
+goal to let $a_1$ out, and then comes back.
+\end{example}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=1.2]
+  \fill[black!70] (0,0) rectangle (1,1);
+  \fill[black!70] (2,0) rectangle (4,1);
+  \draw[gray] (0,0) grid (4,2);
+  \foreach \x in {0,1,2,3} \node[font=\small] at (\x+0.5,2.25) {$\x$};
+  \node[font=\small] at (-0.25,1.5) {$0$};
+  \node[font=\small] at (-0.25,0.5) {$1$};
+  \node[circle,draw,fill=blue!15,inner sep=1.5pt] (a1) at (2.5,1.5) {$a_1$};
+  \node[circle,draw,fill=orange!25,inner sep=1.5pt] (a2) at (3.5,1.5) {$a_2$};
+  \draw[{Stealth}-{Stealth},thick] (a1) -- (a2);
+\end{tikzpicture}
+\caption{Two agents that must swap places. Dark cells are obstacles. The
+numbers are the column $x$ and the row $y$.}
+\label{fig:swap_instance}
+\end{figure}
+
 \subsection{MAPF Constraints and Conflicts}
+\label{subsec:conflicts}
 \subsection{Cost Functions: SOC and Makespan}
+\label{subsec:costs}
 \subsection{Single-Agent Pathfinding: A*}
+\label{subsec:astar}
 \subsection{Space-Time A*}
+\label{subsec:space_time_astar}
 \subsection{Optimal and Bounded-Suboptimal Search}
+\label{subsec:bounded_suboptimal}
 

@@ -1,18 +1,20 @@
 
 """Register all team MAPF solvers."""
 
+from src.cbs import solve_cbs
 from src.ecbs import solve_ecbs
 from src.prioritized import prioritized_planning
 from src.solver_registry import register_solver
 
 
+# TV1: Prioritized Planning (baseline)
 register_solver(
     "PrioritizedPlanning",
     prioritized_planning
 )
 
+# TV2: Conflict-Based Search (optimal)
+register_solver("CBS", solve_cbs)
 
-# TODO: Register TV2
-# register_solver("TV2", tv2_adapter)
-
+# TV3: Enhanced CBS (bounded-suboptimal)
 register_solver("ECBS", solve_ecbs)

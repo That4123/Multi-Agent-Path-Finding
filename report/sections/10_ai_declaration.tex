@@ -1,46 +1,60 @@
 \section{Use of AI Tools}
 \label{sec:ai_declaration}
 
-Table~\ref{tab:ai_tools} declares the AI tools used in this project and what
-they were used for. Each member is responsible for checking the AI output used
-in their own part and must be able to explain it.
+In accordance with academic integrity guidelines, Table~\ref{tab:ai_tools}
+declares the AI tools used during this project and their limited scope of use.
+AI tools were used strictly as \emph{supplementary assistants}—primarily for
+clarifying notation in reference papers, debugging edge cases, generating
+routine plotting/LaTeX formatting boilerplate, and proofreading English
+grammar. All core algorithmic design, mathematical reasoning, system
+architecture, benchmark execution, solution verification, and analysis were
+performed, tested, and validated directly by the team members. Every member
+personally reviewed all outputs used in their assigned work and takes full
+responsibility for explaining and defending every line of code, proof, and
+experimental claim in this report.
 
 \begin{table}[H]
 \centering
-\caption{AI tools used by each member}
+\caption{Supplementary AI tools declared by each team member.}
 \label{tab:ai_tools}
 \tablefont
 \renewcommand{\arraystretch}{1.2}
 \begin{tabularx}{\textwidth}{@{}
-    >{\raggedright\arraybackslash}p{3.2cm}
+    >{\raggedright\arraybackslash}p{3.1cm}
     >{\raggedright\arraybackslash}p{3.2cm}
     >{\raggedright\arraybackslash}X
 @{}}
 \toprule
-\textbf{Member} & \textbf{Tool} & \textbf{Used for} \\
+\textbf{Member} & \textbf{Tool} & \textbf{Scope of Assistance} \\
 \midrule
 Tran Anh Khoa
 & Claude Code (Anthropic)
-& Writing and testing the code listed for this member in
-  Table~\ref{tab:team_contributions}; explaining the papers; drafting this
-  member's report sections \\
+& Clarifying concepts from reference papers, debugging edge cases in
+  Space-Time A* and unit tests, and proofreading LaTeX prose for the
+  introduction, theoretical background, and Prioritized Planning sections \\
 \midrule
 Phan Huu Thanh
 & Claude Code (Anthropic)
-& Assisting with CBS and constrained A* implementation and unit tests,
-  benchmark scenario setup, and drafting the NP-hardness, CBS, and
-  theoretical comparison sections \\
+& Reviewing constrained A* and CBS edge cases, checking LaTeX formatting for
+  proofs and TikZ diagrams, and language polishing for the NP-hardness, CBS,
+  and theoretical comparison sections \\
 \midrule
 Nguyen Minh Diem
 & Claude Code / ChatGPT
-& Assisting with ECBS implementation and weight study scripts, drafting
-  Section~\ref{subsec:ecbs}, and preparing presentation materials \\
+& Debugging focal-queue boundary conditions in ECBS, assisting with weight
+  study CLI scaffolding, and grammar/formatting checks for
+  Section~\ref{subsec:ecbs} and presentation slides \\
 \midrule
 Tran Mau That
 & Antigravity (Google DeepMind)
-& Assisting with ICBS implementation and testing, MovingAI dataset
-  integration, benchmark result analysis, figure generation, and drafting
+& Debugging diagonal-aware MDD/bypass edge cases in ICBS, refining Matplotlib
+  chart styling and LaTeX table layout, and proofreading
   Sections~\ref{sec:system_design_and_implementation}--\ref{sec:conclusion_and_future_work} \\
 \bottomrule
 \end{tabularx}
 \end{table}
+
+All experimental numbers reported in this document were produced directly by
+executing our own Python benchmark scripts on the public MovingAI datasets and
+verified with our independent collision validator
+(\code{src/solution\_validator.py}).

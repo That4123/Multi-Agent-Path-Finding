@@ -1,43 +1,274 @@
-\subsection{Improved CBS with Bypass – ICBS}
+\subsection{Improved CBS – ICBS}
 \label{subsec:icbs}
 
-ICBS keeps the two-level structure of CBS and the same optimality guarantee,
-but reduces the size of the Constraint Tree (CT) with three techniques.
-The implementation lives in \texttt{src/icbs.py} and supports the
-repository-wide movement model: wait and straight moves cost $1$, diagonal
-moves cost $\sqrt{2}$, and corner cutting is controlled by
-\texttt{allow\_corner\_cutting} (default \texttt{True}).
+\subsubsection{Core Idea}
 
-\paragraph{Conflict prioritization.}
-For an agent with path cost $C$, the MDD is the set of \emph{all} paths of cost
-exactly $C$ that obey the agent's constraints, stored layer by layer. A
-conflict is \emph{cardinal} if both agents' MDDs contain only the conflicting
-vertex (or edge) at that time, so resolving it raises the cost of both CT
-children. It is \emph{semi-cardinal} if only one MDD is forced, and
-\emph{non-cardinal} otherwise. ICBS always splits a cardinal conflict first.
-Because $\sqrt{2}$ is irrational, two paths have the same cost only if they have
-the same number of diagonal moves; an MDD node is therefore the triple
-(cell, time, diagonal moves so far), and layer $t$ still means timestep $t$.
+Plain CBS (Section~\ref{subsec:conflict_based_search}) guarantees optimal
+solutions, but its Constraint Tree (CT) can grow unnecessarily large for three
+reasons \cite{boyarski2015icbs}:
+\begin{enumerate}
+  \item \textbf{Blind conflict choice:} Splitting the earliest conflict often
+        produces two children with the \emph{same} cost as the parent, delaying
+        any increase in the CT lower bound.
+  \item \textbf{Unnecessary branching:} Many conflicts can be resolved by
+        finding an alternative equal-cost path for one agent without splitting
+        the CT node at all.
+  \item \textbf{Repeated pairwise coupling:} Two tightly coupled agents in a
+        corridor or doorway may conflict repeatedly along a branch, causing
+        exponential ping-pong branching.
+\end{enumerate}
+Improved CBS (ICBS) \cite{boyarski2015icbs} keeps the two-level structure and
+exact optimality of CBS while addressing all three weaknesses through three
+orthogonal techniques—\textbf{conflict prioritization via MDDs},
+\textbf{bypassing (BP)}, and \textbf{meta-agent merging with restart (MA-CBS)}.
+Our implementation spans \code{src/icbs.py}, \code{src/icbs\_mdd.py},
+\code{src/icbs\_bypass.py}, and \code{src/icbs\_common.py}, and supports the
+full repository movement model (wait and straight cost $1$, diagonal cost
+$\sqrt{2}$, \code{allow\_corner\_cutting=True} by default).
 
-\paragraph{Bypassing.}
-For a conflict that is not cardinal, ICBS replans one of the two agents with the
-new constraint. If the new path has the same cost \emph{and} the whole node has
-strictly fewer conflicts, the path replaces the old one inside the same CT node
-and no child is created. The node's constraint set is not changed: the
-constraint is used only to find the path, otherwise solutions in which the
-other agent avoids the conflict would be lost. The strict decrease in the number
-of conflicts guarantees termination.
+\subsubsection{MDDs and Conflict Prioritization}
 
-\paragraph{Merge search (MA-CBS).}
-Along each branch of the CT, ICBS counts how many conflicts have been resolved
-between every pair of (meta-)agents. When a pair reaches the threshold $B$ the
-two meta-agents are merged and planned jointly by an inner ICBS run; the search
-then restarts from a new root with the coarser partition (or, optionally,
-replans the merged node in place). Conflicts that involve a meta-agent are
-treated as non-cardinal.
+For an agent $a_i$ whose current constrained optimal path has cost $C_i$, its
+\textbf{Multi-Value Decision Diagram (MDD)} $\mathrm{MDD}_i$ is a directed
+acyclic graph storing \emph{all} valid paths from $s_i$ to $g_i$ of cost
+exactly $C_i$ that obey $a_i$'s current constraints, organized into layers
+$L_0, L_1, \dots, L_T$ indexed by timestep $t$ \cite{boyarski2015icbs}.
 
-\paragraph{Low level.}
-A space-time A* search with the exact goal-distance heuristic returns an optimal
-path under the agent's vertex and edge constraints. A path ends only after the
-last time at which a constraint blocks the goal cell. Among paths of equal cost
-it prefers the one with the fewest conflicts with the other agents' paths.
+\paragraph{Handling diagonal $\sqrt{2}$ costs in MDDs.}
+In a unit-cost 4-neighbor grid, every path of cost $C$ has length $T=C$. Under
+8-direction movement, straight/wait moves cost $1$ and diagonal moves cost
+$\sqrt{2}$. Because $\sqrt{2}$ is irrational, two paths have identical cost
+$S + D\sqrt{2}$ if and only if they have the \emph{exact same} number of
+diagonal moves $D$ and straight/wait moves $S$, and hence the same length
+$T = S + D$. In \code{src/icbs\_mdd.py} (\code{build\_mdd}), an MDD state is
+therefore tracked as the triple $(v, t, d)$ where $d \le D$ is the number of
+diagonal moves used so far; after backward pruning from $(g_i, T, D)$, each
+layer $L_t$ records the set of cells reachable at timestep $t$ on at least one
+optimal path.
+
+\paragraph{Conflict classification.}
+Given a vertex conflict $\langle a_i, a_j, v, t \rangle$, agent $a_i$ is
+\emph{forced} at $(v,t)$ if $L_t(\mathrm{MDD}_i) = \{v\}$ (singleton layer),
+meaning every optimal path of $a_i$ passes through $v$ at time $t$; forbidding
+$(v,t)$ strictly increases $a_i$'s cost. Similarly, for a swapping conflict
+$\langle a_i, a_j, u, v, t \rangle$, $a_i$ is forced if
+$L_{t-1}(\mathrm{MDD}_i)=\{u\}$ and $L_t(\mathrm{MDD}_i)=\{v\}$. Boyarski et
+al.~\cite{boyarski2015icbs} classify every conflict into three tiers:
+\begin{itemize}
+  \item \textbf{Cardinal:} Both agents are forced. Splitting this conflict
+        strictly increases the cost of \emph{both} CT children, raising the
+        lower bound as quickly as possible.
+  \item \textbf{Semi-cardinal:} Exactly one agent is forced. One child
+        increases in cost while the other may retain the same cost.
+  \item \textbf{Non-cardinal:} Neither agent is forced. Both agents have
+        alternative equal-cost paths avoiding the conflict.
+\end{itemize}
+Figure~\ref{fig:mdd_cardinal} illustrates the difference between a cardinal
+conflict (both MDDs have width $1$ at $t=2$) and a non-cardinal conflict (both
+MDDs have width $2$ at $t=2$). ICBS always selects a \textbf{cardinal} conflict
+first, then \textbf{semi-cardinal}, and \textbf{non-cardinal} last.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.46\textwidth}
+\centering
+\begin{tikzpicture}[
+    scale=0.95,
+    mdd/.style={circle, draw, minimum size=0.55cm, inner sep=1pt, font=\scriptsize},
+    forced/.style={mdd, fill=red!20, draw=red!75!black, thick},
+    edge/.style={-{Stealth[length=1.8mm]}, thick, draw=black!70}
+]
+  \node[font=\footnotesize\bfseries] at (0, 2.55) {$\mathrm{MDD}_1$};
+  \node[font=\footnotesize\bfseries] at (2.8, 2.55) {$\mathrm{MDD}_2$};
+  \node[font=\scriptsize, gray] at (-1.2, 2.0) {$t=0$};
+  \node[font=\scriptsize, gray] at (-1.2, 1.0) {$t=1$};
+  \node[font=\scriptsize, gray] at (-1.2, 0.0) {$t=2$};
+
+  \node[mdd] (a0) at (0, 2.0) {$s_1$};
+  \node[mdd] (a1l) at (-0.45, 1.0) {$u_1$};
+  \node[mdd] (a1r) at (0.45, 1.0) {$u_2$};
+  \node[forced] (a2) at (0, 0.0) {$v$};
+  \draw[edge] (a0) -- (a1l); \draw[edge] (a0) -- (a1r);
+  \draw[edge] (a1l) -- (a2); \draw[edge] (a1r) -- (a2);
+
+  \node[mdd] (b0) at (2.8, 2.0) {$s_2$};
+  \node[mdd] (b1) at (2.8, 1.0) {$w_1$};
+  \node[forced] (b2) at (2.8, 0.0) {$v$};
+  \draw[edge] (b0) -- (b1); \draw[edge] (b1) -- (b2);
+
+  \draw[red!75!black, dashed, thick] (a2) -- node[above, font=\scriptsize] {cardinal} (b2);
+\end{tikzpicture}
+\caption{Cardinal conflict: both $|L_2|=1$}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.46\textwidth}
+\centering
+\begin{tikzpicture}[
+    scale=0.95,
+    mdd/.style={circle, draw, minimum size=0.55cm, inner sep=1pt, font=\scriptsize},
+    alt/.style={mdd, fill=teal!15, draw=teal!75!black, thick},
+    edge/.style={-{Stealth[length=1.8mm]}, thick, draw=black!70}
+]
+  \node[font=\footnotesize\bfseries] at (0, 2.55) {$\mathrm{MDD}_1$};
+  \node[font=\footnotesize\bfseries] at (3.0, 2.55) {$\mathrm{MDD}_2$};
+  \node[font=\scriptsize, gray] at (-1.2, 2.0) {$t=0$};
+  \node[font=\scriptsize, gray] at (-1.2, 1.0) {$t=1$};
+  \node[font=\scriptsize, gray] at (-1.2, 0.0) {$t=2$};
+
+  \node[mdd] (a0) at (0, 2.0) {$s_1$};
+  \node[mdd] (a1) at (0, 1.0) {$u_1$};
+  \node[alt] (a2l) at (-0.5, 0.0) {$v'$};
+  \node[mdd, fill=orange!20] (a2r) at (0.5, 0.0) {$v$};
+  \draw[edge] (a0) -- (a1);
+  \draw[edge] (a1) -- (a2l); \draw[edge] (a1) -- (a2r);
+
+  \node[mdd] (b0) at (3.0, 2.0) {$s_2$};
+  \node[mdd] (b1) at (3.0, 1.0) {$w_1$};
+  \node[mdd, fill=orange!20] (b2l) at (2.5, 0.0) {$v$};
+  \node[alt] (b2r) at (3.5, 0.0) {$v''$};
+  \draw[edge] (b0) -- (b1);
+  \draw[edge] (b1) -- (b2l); \draw[edge] (b1) -- (b2r);
+
+  \draw[orange!80!black, dashed, thick] (a2r) -- node[above, font=\scriptsize] {bypass} (b2l);
+\end{tikzpicture}
+\caption{Non-cardinal conflict: both $|L_2|=2$}
+\end{subfigure}
+\caption{MDD conflict classification \cite{boyarski2015icbs}. (a) Both agents
+are forced through $v$ at $t=2$, so splitting raises both children's costs.
+(b) Alternative equal-cost cells ($v', v''$) exist, enabling an in-place
+bypass without splitting.}
+\label{fig:mdd_cardinal}
+\end{figure}
+
+\subsubsection{Bypassing (BP)}
+
+When the chosen conflict $C$ is \textbf{not cardinal} (i.e., semi-cardinal or
+non-cardinal), at least one of the two agents may have an equal-cost path that
+avoids $C$. In \code{src/icbs\_bypass.py} (\code{try\_bypass} and
+\code{apply\_bypass\_to\_node}), ICBS temporarily adds the branch constraint
+for one agent $a_i \in C$ and replans $a_i$. The new path $p_i'$ is accepted as
+a \textbf{bypass} if and only if two conditions hold simultaneously:
+\begin{enumerate}
+  \item \textbf{Equal cost:} $c(p_i') = c(p_i)$ (within floating-point
+        tolerance $10^{-9}$);
+  \item \textbf{Strictly fewer conflicts:} Replacing $p_i$ with $p_i'$ strictly
+        reduces the total number of conflicts involving $a_i$ in the node.
+\end{enumerate}
+If both conditions hold, $p_i$ is replaced by $p_i'$ \emph{in place} inside the
+current CT node $N$ and no child nodes are generated. Crucially,
+$N.\text{constraints}$ is \textbf{not modified}: the temporary constraint is
+discarded after replanning so that optimal solutions where the \emph{other}
+agent avoids $C$ are never pruned \cite{boyarski2015icbs}.
+
+\subsubsection{Merge Search (MA-CBS) and Restart}
+
+To eliminate repeated conflicts between tightly coupled agents, ICBS
+incorporates Meta-Agent CBS (MA-CBS) \cite{sharon2012macbs,boyarski2015icbs}.
+Each CT node maintains a partition of the $k$ agents into disjoint
+\emph{meta-agents} (initially singletons) and a conflict matrix $CM[g_1, g_2]$
+counting how many conflicts between meta-agents $g_1$ and $g_2$ have been
+resolved along the branch from the root. Whenever $CM[g_1, g_2]$ reaches the
+threshold $B$ (\code{merge\_threshold=10} by default), $g_1$ and $g_2$ are
+merged into a single meta-agent $g_{12} = g_1 \cup g_2$ whose joint optimal
+path is planned by an inner ICBS call. Following Boyarski et al.
+\cite{boyarski2015icbs}, with \code{merge\_restart=True}, the high-level search
+restarts from a fresh root node under the coarser partition (avoiding complex
+constraint-merging bookkeeping). Conflicts involving a multi-agent meta-agent
+are classified as non-cardinal, which affects only search order and never
+optimality.
+
+\subsubsection{High-Level Algorithm}
+
+Algorithm~\ref{alg:icbs_high} presents the complete high-level ICBS search as
+implemented in \code{src/icbs.py}. Notice how setting
+\code{prioritize=False}, \code{bypass=False}, and \code{merge\_threshold=None}
+reduces Algorithm~\ref{alg:icbs_high} directly to plain optimal CBS
+(Algorithm~\ref{alg:cbs}).
+
+\begin{algorithm}[H]
+\caption{High level of ICBS (\code{src/icbs.py}), adapted from \cite{boyarski2015icbs}}
+\label{alg:icbs_high}
+\begin{algorithmic}[1]
+\Require MAPF instance with $k$ agents, merge threshold $B$ (default $10$)
+\Ensure An optimal valid solution, or \textsc{No Solution}
+\State $\mathcal{P} \gets \{\{a_1\}, \dots, \{a_k\}\}$ \Comment{Initial singleton partition}
+\State \textbf{restart:} build root $R$ with $R.\text{constraints}=\emptyset$, partition $\mathcal{P}$, $CM \gets 0$, optimal paths for each $g \in \mathcal{P}$
+\State $\text{OPEN} \gets \{R\}$
+\While{OPEN is not empty}
+    \State $N \gets$ node of OPEN with minimum $(N.\text{cost},\, |N.\text{conflicts}|,\, \text{age})$
+    \State remove $N$ from OPEN
+    \If{$N.\text{conflicts} = \emptyset$}
+        \State \Return $N.\text{paths}$
+    \EndIf
+    \State classify conflicts in $N$ using lazily cached MDDs (\code{build\_mdd}, \code{classify})
+    \State $C \gets$ highest-priority conflict in $N$ \Comment{cardinal $\succ$ semi-cardinal $\succ$ non-cardinal}
+    \State let $g_1, g_2 \in N.\mathcal{P}$ be the two (meta-)agents involved in $C$
+    \If{$B \neq \textsc{None}$ \textbf{and} $N.CM[g_1, g_2] \ge B$}
+        \State $\mathcal{P} \gets (N.\mathcal{P} \setminus \{g_1, g_2\}) \cup \{g_1 \cup g_2\}$
+        \State \textbf{goto restart} \Comment{MA-CBS merge and restart \cite{boyarski2015icbs}}
+    \EndIf
+    \If{$C$ is not cardinal \textbf{and} \Call{TryBypass}{$N, C$} succeeds}
+        \State update $N.\text{paths}$ and $N.\text{conflicts}$ in place \Comment{$N.\text{constraints}$ unchanged}
+        \State re-insert $N$ into OPEN; \textbf{continue}
+    \EndIf
+    \For{each $g_i \in \{g_1, g_2\}$}
+        \State $N' \gets \text{copy of } N$;\quad $N'.CM[g_1, g_2] \gets N.CM[g_1, g_2] + 1$
+        \State add the constraint for $g_i$ from $C$ to $N'.\text{constraints}$
+        \State replan $N'.\text{paths}[g_i]$ optimally (low-level A* if $|g_i|=1$, inner ICBS if $|g_i|>1$)
+        \If{such a path exists}
+            \State update $N'.\text{cost}$ and $N'.\text{conflicts}$; insert $N'$ into OPEN
+        \EndIf
+    \EndFor
+\EndWhile
+\State \Return \textsc{No Solution}
+\end{algorithmic}
+\end{algorithm}
+
+\subsubsection{Optimality and Completeness}
+
+\begin{theorem}[Optimality and Completeness of ICBS \cite{boyarski2015icbs}]
+\label{thm:icbs_optimal}
+Whenever a valid MAPF solution exists, Algorithm~\ref{alg:icbs_high} terminates
+and returns a valid solution with optimal sum of costs $C^*$.
+\end{theorem}
+\begin{proof}
+We verify that each of the three extensions preserves the admissibility and
+completeness invariants of CBS (Theorem~\ref{thm:cbs_optimal} and
+Theorem~\ref{thm:cbs_complete}):
+\begin{itemize}
+  \item \textbf{Conflict prioritization} changes only which conflict $C$ is
+        selected to split a node; every valid solution still obeys at least one
+        of the two resulting child constraints.
+  \item \textbf{Bypassing} replaces one path inside $N$ with another path of
+        the \emph{exact same cost} that satisfies $N.\text{constraints}$, while
+        leaving $N.\text{constraints}$ unchanged. Thus $N$'s admissible lower
+        bound and set of permitted valid solutions are completely invariant.
+        Because a bypass is accepted only when the number of conflicts strictly
+        decreases, at most $|N.\text{conflicts}|$ bypasses can occur on $N$
+        before $N$ either becomes conflict-free or is split—ruling out infinite
+        bypass loops.
+  \item \textbf{MA-CBS merge and restart} can occur at most $k-1$ times (each
+        merge strictly reduces $|\mathcal{P}|$ from $k$ toward $1$). After the
+        final restart, every meta-agent is planned optimally by an inner ICBS
+        call, so every CT node's cost remains a valid lower bound on all
+        consistent valid solutions.
+\end{itemize}
+Consequently, the first conflict-free node popped from OPEN has cost $C^*$.
+\end{proof}
+
+\subsubsection{Design Choices, Complexity, and Strengths/Weaknesses}
+
+Our implementation caches each agent's MDD per CT node and builds it lazily
+only when that agent participates in a conflict, avoiding MDD work on
+conflict-free agents. The low-level search (\code{src/constrained\_astar.py})
+reuses the exact reverse-Dijkstra heuristic and breaks equal-$f$ ties toward
+fewer conflicts with other agents. In the worst case, ICBS retains the
+exponential complexity of CBS ($2^{O(k|V|C^*)}$) when no bypasses exist and
+conflicts remain deeply coupled. In practice, as measured in
+Section~\ref{sec:experimental_result}, ICBS strictly dominates plain CBS:
+cardinal prioritization cuts CT expansions by up to 61.5\% on room bottlenecks,
+bypassing eliminates redundant splits on open maps, and 30-agent warehouse
+planning runs $3.7\times$ faster—all while returning the exact same optimal
+SOC. Its primary limitation is the constant per-node overhead of building
+diagonal-aware MDDs on tiny trees and the inherent exponential wall of exact
+optimal search on dense 1-cell-wide mazes.

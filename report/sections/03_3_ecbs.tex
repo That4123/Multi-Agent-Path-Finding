@@ -1,59 +1,203 @@
 \subsection{Enhanced CBS – ECBS}
 \label{subsec:ecbs}
 
-Enhanced Conflict-Based Search (ECBS) preserves the two-level constraint tree
-of CBS but admits paths longer than the individual shortest paths to reduce
-conflicts \cite{barer2014ecbs}. The objective is sum of costs (SOC). Agents
-may wait or move to valid neighbors; they continue to occupy their goals after
-their paths end without incurring additional cost. The default grid allows
-cardinal and diagonal steps costing $1$ and $\sqrt{2}$, respectively, and
-allows corner cutting by default (configurable via \texttt{allow\_corner\_cutting}). Waiting costs $1$. The four-neighbor mode uses unit
-costs for all actions.
+\subsubsection{Core Idea: Focal Search at Both Levels}
 
-\paragraph{Low-level focal search.}
-A state is a position and timestep. OPEN is ordered by $f=g+h$, where $h$
-is the shortest static distance to the goal. FOCAL contains OPEN states with
-$f(n)\leq w f_{\min}$, where $f_{\min}$ is the minimum OPEN key before
-selection. Within FOCAL, the search prefers fewer predicted vertex and swap
-conflicts with the other agents' current paths. These paths are not hard
-reservations. A goal state is accepted only if permanent occupancy satisfies
-the remaining constraints. The search returns both a path $p_i$ and the
-selection-time bound $f_{\min,i}$. For the constrained individual optimum
-$c_i^*$, these values satisfy
+Optimal CBS must expand every Constraint Tree (CT) node whose cost is strictly
+below $C^*$ before it can return a solution. On congested maps, thousands of
+nodes share costs near the independent lower bound while still containing many
+conflicts, causing CBS to time out. Enhanced Conflict-Based Search (ECBS)
+\cite{barer2014ecbs} overcomes this bottleneck by replacing best-first A* at
+\emph{both} the high level and the low level with \textbf{Focal Search}
+parameterized by a user-chosen suboptimality bound $w \ge 1$.
+
+Focal Search maintains two priority queues:
+\begin{itemize}
+  \item \textbf{OPEN}, ordered by an admissible lower-bound key $f_1$, which
+        certifies the global lower bound $f_{1,\min} = \min_{n\in\mathrm{OPEN}} f_1(n)$;
+  \item \textbf{FOCAL}, containing all entries in OPEN whose cost satisfies
+        $f_1(n) \le w \cdot f_{1,\min}$, ordered by an inadmissible
+        conflict-minimization heuristic $f_2$ that steers the search directly
+        toward conflict-free solutions.
+\end{itemize}
+Our implementation lives in \code{src/ecbs.py} and follows the shared movement
+model (Table~\ref{tab:mapf_variant}): cardinal and wait moves cost $1$,
+diagonal moves cost $\sqrt{2}$, corner cutting is enabled by default
+(\code{allow\_corner\_cutting=True}), and agents remain parked on their goals
+after arrival without extra cost.
+
+\subsubsection{Low-Level Focal Search}
+
+For a single agent $a_i$ with constraint set $\mathcal{C}_i$, the low level
+(\code{\_focal\_path} in \code{src/ecbs.py}) searches over space-time states
+$(v, t)$ using the exact reverse-Dijkstra heuristic $h_i(v)$ from
+\code{distances\_to\_goal}. OPEN is ordered by $f(n) = g(n) + h_i(v)$, and
+FOCAL admits all states with $f(n) \le w \cdot f_{\min}$, where $f_{\min}$ is
+the minimum $f$-value in OPEN. Within FOCAL, states are ordered by the number
+of predicted vertex and swapping conflicts against the other agents' current
+paths (treating those paths as soft conflict counts rather than hard
+reservations), breaking ties by smaller $f(n)$. When a state reaches $g_i$
+after the last constraint blocking $g_i$ (\code{last\_goal\_block}), it also
+adds \code{goal\_tail}—the number of future timesteps at which another agent
+passes through $g_i$—to discourage parking prematurely in another agent's way.
+
+Algorithm~\ref{alg:ecbs_low} summarizes the low-level search. Crucially, it
+returns \emph{both} the path $p_i$ and the selection-time lower bound
+$f_{\min,i}$. For the true constrained individual optimum $c_i^*$, these
+quantities satisfy
+\begin{equation}
+  f_{\min,i} \;\le\; c_i^* \;\le\; c(p_i) \;\le\; w \cdot f_{\min,i}.
+  \label{eq:ecbs_low_bound}
+\end{equation}
+
+\begin{algorithm}[H]
+\caption{Low-level Focal Search of ECBS (\code{\_focal\_path} in \code{src/ecbs.py})}
+\label{alg:ecbs_low}
+\begin{algorithmic}[1]
+\Require Map $G$, agent $a_i$ with $(s_i, g_i)$, constraints $\mathcal{C}_i$, other paths $P_{-i}$, weight $w \ge 1$
+\Ensure $(p_i, c(p_i), f_{\min,i})$ with $f_{\min,i} \le c_i^* \le c(p_i) \le w f_{\min,i}$, or \textsc{None}
+\State $h_i \gets \Call{DistancesToGoal}{G, g_i}$
+\State $t_{\mathrm{goal}} \gets \max(\{-1\} \cup \{t : (a_i, g_i, t) \in \mathcal{C}_i\})$
+\State initialize focal queue $Q$ with weight $w$ and insert start label $(s_i, 0, g=0, d_{\mathrm{conf}})$
+\While{$Q$ is not empty}
+    \State $(n, f_{\min}) \gets Q.\Call{PopFocal}{}$ \Comment{$f(n) \le w f_{\min}$, minimum $(d_{\mathrm{conf}}(n), f(n))$}
+    \If{$n.\text{cell} = g_i$ \textbf{and} $n.\text{time} > t_{\mathrm{goal}}$}
+        \State \Return $(\Call{ReconstructPath}{n},\; n.g,\; f_{\min})$
+    \EndIf
+    \For{each valid action $n.\text{cell} \to v$ at $t' = n.\text{time} + 1$ obeying $\mathcal{C}_i$}
+        \State $g' \gets n.g + w(n.\text{cell}, v)$
+        \State $d' \gets n.d_{\mathrm{conf}} + \Call{CountConflicts}{n.\text{cell}, v, t', P_{-i}}$
+        \If{$(g', d')$ improves the best label recorded for $(v, t')$}
+            \State insert $(v, t', g', d')$ into $Q$ with bound $g' + h_i(v)$ and priority $(d', g' + h_i(v))$
+        \EndIf
+    \EndFor
+\EndWhile
+\State \Return \textsc{None}
+\end{algorithmic}
+\end{algorithm}
+
+\subsubsection{High-Level Focal Search}
+
+Each CT node $N$ in ECBS stores its constraint set $N.\text{constraints}$,
+agent paths $N.\text{paths}$, per-agent low-level bounds $\{f_{\min,i}(N)\}$,
+total cost $\mathrm{SOC}(N) = \sum_{i=1}^k c(p_i(N))$, and node lower bound
 \[
-  f_{\min,i} \leq c_i^* \leq c(p_i) \leq w f_{\min,i}.
+  LB(N) = \sum_{i=1}^{k} f_{\min,i}(N).
 \]
-
-\paragraph{High-level focal search.}
-A constraint-tree node $N$ stores its paths and low-level bounds. Define
-$LB(N)=\sum_i f_{\min,i}(N)$ and $SOC(N)=\sum_i c(p_i(N))$. OPEN is ordered
-by $LB(N)$ and the FOCAL admission rule is
-\[
+High-level OPEN is ordered by $LB(N)$, and FOCAL admits all nodes in OPEN
+satisfying
+\begin{equation}
   N \in \mathrm{FOCAL}
   \quad\Longleftrightarrow\quad
-  N \in \mathrm{OPEN} \ \text{and}\ SOC(N) \leq
-  w \min_{M\in\mathrm{OPEN}} LB(M).
+  N \in \mathrm{OPEN} \;\land\; \mathrm{SOC}(N) \le w \cdot \min_{M \in \mathrm{OPEN}} LB(M).
+  \label{eq:ecbs_focal_rule}
+\end{equation}
+Notice that the right-hand side uses the minimum lower bound $LB(M)$ across
+OPEN, \emph{not} the minimum current SOC \cite{barer2014ecbs,li2021eecbs}.
+Inside FOCAL, \code{src/ecbs.py} prioritizes nodes with the fewest distinct
+conflicting agent pairs (multiple collisions between the same pair count as
+one), breaking ties by smaller $\mathrm{SOC}(N)$. Algorithm~\ref{alg:ecbs_high}
+presents the complete high-level search.
+
+\begin{algorithm}[H]
+\caption{High level of ECBS (\code{solve\_ecbs} in \code{src/ecbs.py}), adapted from \cite{barer2014ecbs}}
+\label{alg:ecbs_high}
+\begin{algorithmic}[1]
+\Require MAPF instance with $k$ agents, suboptimality bound $w \ge 1$
+\Ensure A valid solution with $\mathrm{SOC} \le w \cdot C^*$, or \textsc{No Solution}
+\State $R.\text{constraints} \gets \emptyset$
+\For{$i = 1$ \textbf{to} $k$}
+    \State $(R.\text{paths}[i],\, c_i,\, f_{\min,i}) \gets \Call{LowLevelFocal}{a_i, \emptyset, R.\text{paths}, w}$
+    \If{no path exists} \Return \textsc{No Solution} \EndIf
+\EndFor
+\State $R.\text{cost} \gets \sum_i c_i$;\quad $R.LB \gets \sum_i f_{\min,i}$
+\State insert $R$ into high-level focal queue $Q$ with bound $R.LB$, eligibility $R.\text{cost}$, priority $(\text{pairs}(R), R.\text{cost})$
+\While{$Q$ is not empty}
+    \State $N \gets Q.\Call{PopFocal}{}$ \Comment{$\mathrm{SOC}(N) \le w \min_{M \in \mathrm{OPEN}} LB(M)$}
+    \If{$N.\text{paths}$ has no conflict}
+        \State \Return $N.\text{paths}$
+    \EndIf
+    \State $C \gets$ earliest conflict in $N.\text{paths}$
+    \For{each of the two agents $a_i$ in $C$}
+        \State $N' \gets \text{copy of } N$
+        \State add the constraint for $a_i$ from $C$ to $N'.\text{constraints}$
+        \State $(p_i',\, c_i',\, f_{\min,i}') \gets \Call{LowLevelFocal}{a_i, N'.\text{constraints}, N.\text{paths}_{-i}, w}$
+        \If{such a path exists}
+            \State update $N'.\text{paths}[i] \gets p_i'$, $N'.\text{cost}$, and $N'.LB$
+            \State insert $N'$ into $Q$
+        \EndIf
+    \EndFor
+\EndWhile
+\State \Return \textsc{No Solution}
+\end{algorithmic}
+\end{algorithm}
+
+\subsubsection{Quality Guarantee and Completeness}
+
+\begin{lemma}[ECBS Lower-Bound Invariant]
+\label{lem:ecbs_lb}
+If the MAPF instance has an optimal solution $P^*$ of cost $C^*$, then before
+every iteration of the \textbf{while} loop in Algorithm~\ref{alg:ecbs_high},
+OPEN contains at least one node $M$ with $LB(M) \le C^*$.
+\end{lemma}
+\begin{proof}
+At initialization, $R.\text{constraints}=\emptyset$ is consistent with $P^*$.
+Whenever a node $N$ consistent with $P^*$ is split on a conflict $C$, $P^*$
+cannot violate $C$, so $P^*$ satisfies at least one of the two new constraints
+and is therefore consistent with at least one child $N'$. By induction, OPEN
+always contains a node $M$ whose constraints are satisfied by $P^*$. For every
+agent $i$, $p_i^*$ obeys $M.\text{constraints}$, so $c_i^*(M) \le c(p_i^*)$.
+By Equation~\eqref{eq:ecbs_low_bound}, $f_{\min,i}(M) \le c_i^*(M) \le c(p_i^*)$,
+and summing over all $k$ agents yields
+$LB(M) = \sum_i f_{\min,i}(M) \le \sum_i c(p_i^*) = C^*$.
+\end{proof}
+
+\begin{theorem}[$w$-Bounded Suboptimality of ECBS \cite{barer2014ecbs}]
+\label{thm:ecbs_bound}
+If Algorithm~\ref{alg:ecbs_high} returns a solution $N.\text{paths}$, then it
+is valid and satisfies $\mathrm{SOC}(N) \le w \cdot C^*$.
+\end{theorem}
+\begin{proof}
+Algorithm~\ref{alg:ecbs_high} returns only when $N.\text{paths}$ has no
+conflicts, so the solution is valid. Because $N$ was popped from FOCAL,
+Equation~\eqref{eq:ecbs_focal_rule} and Lemma~\ref{lem:ecbs_lb} give
+\[
+  \mathrm{SOC}(N)
+  \;\le\; w \cdot \min_{M \in \mathrm{OPEN}} LB(M)
+  \;\le\; w \cdot C^*.
 \]
-The minimum on the right is a lower bound, not the minimum current SOC
-\cite{li2021eecbs}. Inside FOCAL, the implementation prioritizes the
-number of distinct conflicting agent pairs, then SOC. Multiple collisions
-between a pair contribute only one to this heuristic. The first detected
-conflict is split into two constraints. Each child replans one agent and
-inherits the other paths and bounds.
+Importantly, the low-level and high-level suboptimality factors do \emph{not}
+multiply to $w^2$, because the high-level FOCAL admission threshold is anchored
+to the exact sum of low-level lower bounds $LB(M)$, not to $\mathrm{SOC}(M)$.
+In particular, setting $w=1$ guarantees an exact optimal SOC.
+\end{proof}
 
-\paragraph{Quality guarantee.}
-Every valid solution satisfies at least one of the two constraints from a
-split. Thus, before selection, OPEN still contains a node consistent with
-an optimal joint solution. The minimum OPEN bound is therefore at most the
-optimal SOC $C^*$. When a conflict-free node is selected from FOCAL,
-$SOC(N)\leq w\min_{M\in\mathrm{OPEN}}LB(M)\leq wC^*$. The search levels
-share a lower bound; their factors do not multiply to $w^2$. A completed
-run with $w=1$ returns an optimal SOC. The bound does not guarantee that a
-run finishes within the benchmark timeout.
+Completeness follows from the same finite-depth argument as CBS
+(Theorem~\ref{thm:cbs_complete}): every node popped from FOCAL has cost at most
+$w C^*$, so only finitely many CT nodes can be expanded before a valid solution
+is found.
 
-\paragraph{Sensitivity to the weight.}
-The study uses $w\in\{1.00,1.01,1.05,1.10,1.20,1.50\}$ on paired instances.
-Increasing $w$ admits more candidates to FOCAL, but runtime and quality
-must be measured. The gap to the sum of independent shortest-path costs is
-reported separately from the gap to an optimal joint solution. See
-Section~\ref{sec:experimental_result} for the measured results.
+\subsubsection{Design Choices, Complexity, and Sensitivity to $w$}
+
+In \code{src/ecbs.py}, class \code{\_FocalQueue} lazily rebuilds the FOCAL
+heap only when the admission threshold $w \cdot LB_{\min}$ increases, avoiding
+redundant $O(|\mathrm{OPEN}|)$ scans when $LB_{\min}$ is unchanged. In the
+worst case, ECBS shares the exponential complexity of CBS,
+$2^{O(k|V|wC^*)}$, because a pathological instance may still require deep
+branching. In practice, however, even a modest weight such as $w=1.10$ admits
+detours that immediately eliminate conflicts at the low level and skip
+high-conflict CT subtrees at the high level. The paired weight study uses
+$w \in \{1.00, 1.01, 1.05, 1.10, 1.20, 1.50\}$, separating the gap to optimal
+$C^*$ from the conservative gap to the independent shortest-path lower bound
+$LB_{\mathrm{ind}}$.
+
+\subsubsection{Strengths and Weaknesses}
+
+ECBS combines completeness and a strict, provable cost guarantee ($w C^*$) with
+dramatically higher scalability than optimal CBS/ICBS (solving 93.1\% of our
+160-instance benchmark and scaling up to 90 agents in
+Section~\ref{sec:experimental_result}). Its main trade-offs are: (i) the user
+must choose $w$; (ii) on very easy instances with almost no conflicts,
+maintaining the low-level conflict heuristic adds slight overhead compared to
+CBS; and (iii) it does not guarantee exact optimality when $w > 1$ (though in
+our experiments with $w=1.10$, the measured mean gap is only $0.103\%$).

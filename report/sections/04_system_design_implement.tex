@@ -1,12 +1,251 @@
-
 \section{System Design and Implementation}
 \label{sec:system_design_and_implementation}
 
+To evaluate all four MAPF algorithms under identical rules, maps, and
+timeout budgets, we designed a modular Python framework organized into five
+top-level packages: \code{src/} (core data structures, parsers, solvers,
+validator, metrics, visualization, and benchmark runner), \code{configs/}
+(centralized benchmark and demo configurations), \code{scripts/}
+(command-line entry points for demos, benchmarks, ablations, and result
+aggregation), \code{data/movingAI/} (public MovingAI benchmark datasets),
+and \code{tests/} (automated unit and integration tests).
+
 \subsection{System Architecture}
+
+The framework follows a layered pipeline architecture that strictly
+separates environment parsing, algorithm execution, independent
+verification, and result reporting. Figure~\ref{fig:system_architecture}
+illustrates the end-to-end data flow across the system components.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.85cm and 0.9cm,
+    box/.style={
+        rectangle, rounded corners=3pt, draw=black!75, thick,
+        fill=blue!6, text width=3.1cm, align=center,
+        minimum height=1.05cm, font=\small
+    },
+    solverbox/.style={
+        rectangle, rounded corners=3pt, draw=teal!80!black, thick,
+        fill=teal!8, text width=2.45cm, align=center,
+        minimum height=0.8cm, font=\footnotesize\bfseries
+    },
+    outbox/.style={
+        rectangle, rounded corners=3pt, draw=orange!80!black, thick,
+        fill=orange!8, text width=3.0cm, align=center,
+        minimum height=0.95cm, font=\small
+    },
+    arrow/.style={-{Stealth[length=2.3mm]}, thick, draw=black!75}
+]
+
+% Row 1: Data & Parsing
+\node[box] (data) {\textbf{MovingAI Datasets}\\ \scriptsize\code{data/movingAI/}\\ \scriptsize\code{.map}, \code{scen-even/}, \code{scen-random/}};
+\node[box, right=1.1cm of data] (parser) {\textbf{Dataset \& Parser}\\ \scriptsize\code{movingai\_dataset.py}\\ \scriptsize\code{movingai\_parser.py}};
+\node[box, right=1.1cm of parser] (config) {\textbf{Config \& CLI}\\ \scriptsize\code{benchmark\_config.py}\\ \scriptsize\code{run\_benchmark.py}, \code{run\_demo.py}};
+
+% Row 2: Registry
+\node[box, below=0.95cm of parser, fill=purple!6, draw=purple!70!black] (registry) {\textbf{Solver Registry}\\ \scriptsize\code{solver\_registry.py}\\ \scriptsize\code{register\_solvers.py}};
+
+% Row 3: Solvers (centered cleanly below registry)
+\node[solverbox, below=1.0cm of registry, xshift=-1.55cm] (cbs) {CBS\\ \scriptsize\code{cbs.py}};
+\node[solverbox, left=0.45cm of cbs] (pp) {Prioritized Planning\\ \scriptsize\code{prioritized.py}};
+\node[solverbox, right=0.45cm of cbs] (ecbs) {ECBS\\ \scriptsize\code{ecbs.py}};
+\node[solverbox, right=0.45cm of ecbs] (icbs) {ICBS\\ \scriptsize\code{icbs.py}};
+
+% Row 4: Runner, Validator, Metrics
+\node[box, below=1.0cm of $(cbs.south)!0.5!(ecbs.south)$, text width=5.0cm, fill=green!6, draw=green!60!black] (runner) {\textbf{Benchmark Runner \& Process Timeout}\\ \scriptsize\code{benchmark\_runner.py} (\code{spawn} isolation)};
+
+\node[outbox, below left=0.95cm and -0.4cm of runner] (val) {\textbf{Independent Validator}\\ \scriptsize\code{solution\_validator.py}\\ \scriptsize Obstacles, Vertex \& Edge};
+\node[outbox, below=0.95cm of runner] (metrics) {\textbf{Metrics \& Analysis}\\ \scriptsize\code{solution\_metrics.py}\\ \scriptsize\code{analyze\_results.py}};
+\node[outbox, below right=0.95cm and -0.4cm of runner] (sim) {\textbf{Simulation \& Viz}\\ \scriptsize\code{simulation.py}\\ \scriptsize GIF/MP4 \& Snapshots};
+
+% Arrows
+\draw[arrow] (data) -- (parser);
+\draw[arrow] (config) -- (parser);
+\draw[arrow] (parser) -- (registry);
+\draw[arrow] (config) |- (registry);
+
+\draw[arrow] (registry.south) -- ++(0,-0.35) -| (pp.north);
+\draw[arrow] (registry.south) -- ++(0,-0.35) -| (cbs.north);
+\draw[arrow] (registry.south) -- ++(0,-0.35) -| (ecbs.north);
+\draw[arrow] (registry.south) -- ++(0,-0.35) -| (icbs.north);
+
+\draw[arrow] (pp.south) |- (runner.west);
+\draw[arrow] (cbs.south) -- ++(0,-0.35) -| ([xshift=-0.6cm]runner.north);
+\draw[arrow] (ecbs.south) -- ++(0,-0.35) -| ([xshift=0.6cm]runner.north);
+\draw[arrow] (icbs.south) |- (runner.east);
+
+\draw[arrow] (runner.south) -- ++(0,-0.3) -| (val.north);
+\draw[arrow] (runner.south) -- (metrics.north);
+\draw[arrow] (runner.south) -- ++(0,-0.3) -| (sim.north);
+\draw[arrow] (val.east) -- (metrics.west);
+
+\end{tikzpicture}%
+}
+\caption{Modular architecture of the MAPF benchmarking and simulation framework.}
+\label{fig:system_architecture}
+\end{figure}
+
+Every solver shares the same grid representation, movement semantics,
+validation checks, and cost calculator. Shared MAPF primitives—including
+\code{State}, \code{Constraint}, \code{Conflict}, \code{HighLevelNode},
+\code{position\_at}, and \code{sum\_of\_costs}—are centralized in
+\code{src/core.py}, preventing subtle discrepancies such as mismatched
+diagonal step costs or differing goal-parking semantics.
+
 \subsection{Dataset and Map Representation}
+
+Maps are stored in memory as \code{MovingAIMap} dataclasses
+(\code{src/movingai\_parser.py}) containing \code{width}, \code{height},
+and a two-dimensional boolean matrix \code{grid} of shape
+$\text{height} \times \text{width}$, where \code{grid[y][x] == True}
+denotes a walkable cell and \code{False} denotes an obstacle. All
+coordinates follow the $(x, y)$ convention with $(0, 0)$ at the top-left
+corner. Walkability checks are exposed through
+\code{MovingAIMap.is\_walkable(x, y)}, which verifies both map bounds and
+obstacle status in $O(1)$ time.
+
+Single-agent tasks parsed from \code{.scen} files are represented as
+\code{Scenario} dataclasses storing \code{bucket}, \code{map\_name},
+\code{width}, \code{height}, \code{start}, \code{goal}, and
+\code{optimal\_length}. To manage multiple maps and scenario families
+cleanly, \code{src/movingai\_dataset.py} provides automatic dataset
+discovery (\code{discover\_datasets}, \code{get\_dataset}, and
+\code{resolve\_scenario}). Given the root directory \code{data/movingAI/},
+the module inspects each map folder, locates its \code{.map} file, and
+indexes matching scenario files inside \code{scen-even/} and
+\code{scen-random/} using the filename pattern
+\code{<stem>-<scen\_type>-<id>.scen}.
+
 \subsection{MovingAI Map and Scenario Parser}
+
+The parser in \code{src/movingai\_parser.py} implements three functions:
+\begin{itemize}
+  \item \code{load\_map(path)}: Parses the standard MovingAI header
+        (\code{type}, \code{height}, \code{width}, \code{map}), checks that
+        the number of rows and row widths match the declared dimensions,
+        and converts ASCII map characters into booleans. Walkable terrain
+        characters (\code{.}, \code{G}, \code{S}) map to \code{True}, while
+        obstacle characters (\code{@}, \code{O}, \code{T}, \code{W}) map to
+        \code{False}.
+  \item \code{load\_scenarios(path)}: Reads standard 9-column MovingAI
+        \code{.scen} files, skipping blank lines and \code{version} headers,
+        and validates integer coordinates and floating-point optimal lengths.
+  \item \code{validate\_scenarios(map\_data, scenarios)}: Ensures every
+        loaded scenario matches the map dimensions and that both start and
+        goal cells are walkable.
+\end{itemize}
+
 \subsection{Common Solver Interface}
+
+All four algorithms expose a unified callable interface:
+\begin{lstlisting}[caption={Unified solver interface used across all MAPF implementations.}]
+def solve(map_data, starts, goals, diagonal=True, allow_corner_cutting=True):
+    """Return {agent_id: [(x0, y0), ..., (xg, yg)]} or None if unsolvable."""
+\end{lstlisting}
+Here \code{starts} and \code{goals} map agent identifiers ($0, \dots, k-1$)
+to $(x, y)$ tuples. Each returned path contains one coordinate per timestep,
+and agents implicitly remain at their final cell \code{path[-1]} for all
+timesteps $t \ge |\text{path}|$. To keep the benchmark runner agnostic to
+solver-specific keyword arguments, \code{scripts/run\_benchmark.py} inspects
+each solver's signature via \code{with\_movement()} and binds
+\code{diagonal} and \code{allow\_corner\_cutting} consistently across every
+run.
+
 \subsection{Solver Registry}
+
+Solvers are decoupled from the CLI and benchmark scripts through a
+lightweight registry in \code{src/solver\_registry.py}
+(\code{register\_solver}, \code{get\_solver}, \code{get\_all\_solvers}).
+Importing \code{src/register\_solvers.py} registers all four team solvers
+under canonical names:
+\begin{itemize}
+  \item \code{"PrioritizedPlanning"} $\rightarrow$ \code{src.prioritized.prioritized\_planning}
+  \item \code{"CBS"} $\rightarrow$ \code{src.cbs.solve\_cbs}
+  \item \code{"ECBS"} $\rightarrow$ \code{src.ecbs.solve\_ecbs}
+  \item \code{"ICBS"} $\rightarrow$ \code{src.icbs.solve\_icbs}
+\end{itemize}
+Adding a new solver or variant requires only implementing the common
+interface and registering it, without modifying the benchmark runner or
+analysis pipeline.
+
 \subsection{Solution Validation}
+
+Every solution returned during demos or benchmarks is verified by an
+independent validator (\code{src/solution\_validator.py},
+\code{validate\_solution}) that operates purely on the map and output paths,
+with zero reliance on solver internals. A solution is marked \code{VALID}
+if and only if all five checks pass:
+\begin{enumerate}
+  \item \textbf{Path well-formedness and obstacle avoidance:} Every agent
+        has a non-empty path whose coordinates are valid 2-tuples satisfying
+        \code{map\_data.is\_walkable(x, y)}.
+  \item \textbf{Transition legality:} Consecutive positions satisfy
+        $\max(|\Delta x|, |\Delta y|) \le 1$ in 8-direction mode (or
+        $|\Delta x| + |\Delta y| \le 1$ in 4-direction mode).
+  \item \textbf{Start and goal matching:} \code{path[0]} equals the
+        assigned start and \code{path[-1]} equals the assigned goal.
+  \item \textbf{Vertex conflict freedom:} For every timestep
+        $t \in \{0, \dots, T_{\max}-1\}$ (where agents park at their goal
+        after arrival), no two agents occupy the same cell.
+  \item \textbf{Edge (swapping) conflict freedom:} No pair of agents
+        exchanges positions between $t$ and $t+1$.
+\end{enumerate}
+Any violation records a descriptive error message and flags the benchmark
+row as \code{INVALID}. Across all 640 benchmark trials in our study, zero
+solutions were flagged as invalid.
+
 \subsection{Simulation and Visualization}
+
+To inspect agent trajectories and verify collision-free execution visually,
+the repository provides two visualization utilities: a lightweight
+grid plotter (\code{src/visualizer.py}) and a full animation engine
+(\code{src/simulation.py}, \code{animate\_solution}) driven by
+\code{scripts/run\_demo.py}. The animation engine renders obstacles in
+slate gray and walkable cells in white, marks start cells with squares and
+goal cells with stars, draws numbered circular agents using a high-contrast
+palette, interpolates motion smoothly across timesteps
+(\code{frames\_per\_step}), plots progressive path trails, and exports
+animations to \code{.gif} (Pillow) or \code{.mp4} (FFmpeg).
+
+Figure~\ref{fig:demo_snapshots} shows four sequential snapshots captured
+from running our demo pipeline with \code{ICBS} on
+\code{maze-32-32-4} (\code{random} scenario \#1, 10 agents, 8-direction
+movement). The optimal solution achieves a Sum of Costs of $351.350$ and a
+makespan of $63$ timesteps with only $2$ high-level CT node expansions,
+coordinating agents cleanly through narrow maze corridors.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig_demo_snapshots.png}
+\caption{Four execution snapshots from the live demo simulation of ICBS on
+\code{maze-32-32-4} (\code{random} \#1, 10 agents). Squares indicate start
+cells, stars indicate goals, numbered circles show agent positions, and
+colored lines trace completed trajectories.}
+\label{fig:demo_snapshots}
+\end{figure}
+
 \subsection{Benchmark Framework}
+
+The benchmarking pipeline (\code{src/benchmark\_runner.py},
+\code{scripts/run\_benchmark.py}, and \code{configs/benchmark\_config.py})
+automates fair, reproducible evaluation across maps, scenario families,
+agent counts, and solvers. Each trial is executed via
+\code{execute\_solver()} inside an isolated child process spawned with
+\code{multiprocessing.get\_context("spawn")}. This design provides two
+critical guarantees: (i) strict wall-clock timeout enforcement via process
+termination, preventing runaway exponential searches from stalling a suite,
+and (ii) isolation of solver exceptions or memory growth between trials.
+The parent drains the result queue before calling \code{process.join()} to
+avoid pipe deadlocks on large path payloads.
+
+Raw trial records (\code{algorithm}, \code{map\_name}, \code{scenario\_type},
+\code{scenario\_id}, \code{agents}, \code{trial}, \code{status},
+\code{runtime\_sec}, \code{soc}, \code{optimality\_gap\_pct},
+\code{errors}) are streamed to CSV (\code{results/benchmark\_raw\_01.csv}).
+Finally, \code{scripts/analyze\_results.py} aggregates the raw CSV by
+\code{(map\_name, scenario\_type, agents, algorithm)} to produce
+\code{results/benchmark\_summary\_01.csv} with success rates, median
+runtimes, interquartile ranges (IQR), and median SOC values.

@@ -11,9 +11,19 @@ solutions; Enhanced CBS (ECBS), whose cost is at most $w$ times the optimum;
 and ICBS with bypass, which avoids some unnecessary branching in CBS. All of
 them follow the same movement rules and minimize the sum of costs.
 
-We evaluate the algorithms on three maps from the public MovingAI benchmark,
-with 25 scenarios for each number of agents and a time limit of 60 seconds. We
-compare success rate, running time and solution cost.
-\todo{Main results: 2--3 sentences with numbers.}
-\todo{Conclusion: one sentence on which algorithm suits which situation.}
+We evaluate the algorithms on four maps from the public MovingAI benchmark
+(\code{random-32-32-10}, \code{room-32-32-4}, \code{maze-32-32-4}, and
+\code{warehouse}) across 160 paired instances (640 total trials) with a
+30-second timeout, plus an ECBS scaling study up to 90 agents. We compare
+success rate, running time, and solution cost. Across the paired suite,
+Prioritized Planning solves 97.5\% of instances in a median of $0.254$\,s
+but incurs optimality gaps up to 22.15\% and fails on four dense maze
+cases; CBS and ICBS guarantee exact optimality (solving 78.8\% and 80.6\%,
+with ICBS cutting CT node expansions by up to 61.5\% on bottleneck maps);
+and ECBS ($w=1.10$) solves 93.1\% of instances within a mean optimality gap
+of just 0.103\% (max 1.275\%) while scaling to 90 agents. Overall, ICBS is
+best when exact optimality is required at moderate density, ECBS provides
+the strongest balance of near-optimal cost and scalability, and Prioritized
+Planning suits latency-critical settings where occasional suboptimality is
+acceptable.
 \end{abstract}

@@ -1,11 +1,227 @@
 \section{Experimental Results and Discussion}
 \label{sec:experimental_result}
 
+This section presents the empirical evaluation of Prioritized Planning (PP),
+Conflict-Based Search (CBS), Enhanced CBS (ECBS, $w=1.10$), and Improved
+CBS (ICBS) across the 640-trial MovingAI benchmark
+(\code{results/benchmark\_raw\_01.csv}, 160 paired instances, 30\,s timeout),
+supplemented by the ECBS high-agent scaling study (30--90 agents) and an
+instrumented ICBS component ablation. Crucially, every returned solution
+passed the independent validator (\code{0/640} invalid trials).
+
 \subsection{Overall Algorithm Performance}
+
+Table~\ref{tab:overall_performance} summarizes aggregate performance across
+all 160 paired instances. The results directly mirror the theoretical
+trade-offs established in Section~\ref{subsec:algorithm_comparison}:
+Prioritized Planning achieves the highest overall success rate (97.5\%) and
+lowest runtime (median $0.254$\,s), but sacrifices completeness (4
+\code{NO\_SOLUTION} failures on dense maze instances) and incurs the
+largest suboptimality (mean gap $1.67\%$, worst-case $22.15\%$). At the
+opposite extreme, CBS and ICBS guarantee exact optimality on every solved
+instance (0.00\% gap, matching each other to machine precision,
+$\max|C_{\mathrm{CBS}} - C_{\mathrm{ICBS}}| = 5.68\times 10^{-14}$),
+with ICBS solving more instances (80.6\% vs.\ 78.8\%) at a lower median
+runtime ($0.303$\,s vs.\ $0.335$\,s) and a $4.5\times$ narrower runtime IQR
+($0.781$\,s vs.\ $3.504$\,s). ECBS ($w=1.10$) strikes the strongest
+practical balance: it achieves a 93.1\% success rate with a median runtime
+of $0.289$\,s while staying within a mean optimality gap of just $0.103\%$
+(max $1.275\%$).
+
+\begin{table}[H]
+\centering
+\caption{Aggregate performance across all 160 paired MovingAI instances
+(4 maps $\times$ 2 scenario types $\times$ 4 agent counts $\times$ 5
+scenarios, 30\,s timeout). Optimality gap is computed over the 129
+instances where an optimal reference (CBS or ICBS) succeeded.}
+\label{tab:overall_performance}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Algorithm} & \textbf{Solved} & \textbf{Success} & \textbf{TO/NS} & \textbf{Med.\ RT (s)} & \textbf{IQR (s)} & \textbf{Mean Gap} & \textbf{Max Gap} \\
+\midrule
+Prioritized Planning & 156 / 160 & 97.5\% & 0 / 4  & 0.254 & 0.139 & 1.667\% & 22.149\% \\
+ECBS ($w=1.10$)      & 149 / 160 & 93.1\% & 11 / 0 & 0.289 & 0.341 & 0.103\% & 1.275\% \\
+ICBS                 & 129 / 160 & 80.6\% & 31 / 0 & 0.303 & 0.781 & 0.000\% & 0.000\% \\
+CBS                  & 126 / 160 & 78.8\% & 34 / 0 & 0.335 & 3.504 & 0.000\% & 0.000\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \subsection{Success Rate Comparison}
+
+Table~\ref{tab:per_map_summary} breaks down success rates and median
+runtimes by map, and Figure~\ref{fig:success_rate} plots success rate as a
+function of agent count across both \code{even} and \code{random} scenario
+families.
+
+\begin{table}[H]
+\centering
+\caption{Per-map success rate (out of 40 instances per map) and median
+wall-clock runtime (seconds).}
+\label{tab:per_map_summary}
+\tablefont
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}l*{4}{>{\centering\arraybackslash}X}@{}}
+\toprule
+\textbf{Map (40 inst.)} & \textbf{PP} & \textbf{CBS} & \textbf{ECBS ($w=1.10$)} & \textbf{ICBS} \\
+\midrule
+\code{random-32-32-10} & 100.0\% (0.191\,s) & 97.5\% (0.195\,s) & 100.0\% (0.207\,s) & 100.0\% (0.192\,s) \\
+\code{room-32-32-4}    & 100.0\% (0.227\,s) & 77.5\% (0.269\,s) & 100.0\% (0.246\,s) & 80.0\% (0.282\,s) \\
+\code{maze-32-32-4}    & 90.0\% (0.300\,s)  & 40.0\% (30.00\,s) & 72.5\% (0.578\,s)  & 42.5\% (30.00\,s) \\
+\code{warehouse}       & 100.0\% (0.414\,s) & 100.0\% (0.434\,s) & 100.0\% (0.521\,s) & 100.0\% (0.425\,s) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Map topology strongly governs solvability:
+\begin{itemize}
+  \item \textbf{Open and large maps (\code{random-32-32-10},
+        \code{warehouse}):} All four algorithms achieve 97.5\%--100\%
+        success. On \code{random-32-32-10}, scattered 10\% obstacles leave
+        abundant alternative routes; only CBS timed out on a single
+        30-agent \code{random} instance where ICBS succeeded. On
+        \code{warehouse}, the large walkable area (5,699 cells) keeps agent
+        density low up to 30 agents, allowing all solvers to reach 100\%.
+  \item \textbf{Doorway choke points (\code{room-32-32-4}):} Both PP and
+        ECBS solve 100\% of instances (40/40). In contrast, optimal solvers
+        degrade at higher congestion: CBS drops to 60\% on 20-agent
+        \code{even} and 0\% on 30-agent \code{random} instances, while ICBS
+        improves 20-agent \code{random} success from 80\% to 100\% before
+        likewise timing out at 30 agents.
+  \item \textbf{Narrow corridors (\code{maze-32-32-4}):} This is the
+        hardest map. Head-on encounters in 1-cell-wide corridors create
+        deep cascades of coupled conflicts. CBS and ICBS drop to 40.0\% and
+        42.5\% overall (0\% on 20- and 30-agent \code{random} instances),
+        whereas ECBS reaches 72.5\% (solving 60\% of 20-agent \code{even}
+        and 40\% of 30-agent \code{random} instances). Notably, PP achieves
+        90.0\% overall but fails with \code{NO\_SOLUTION} on 4 of 10
+        high-density \code{maze-random} instances (2 at $k=20$, 2 at
+        $k=30$) when earlier-priority agents park on goals that block
+        narrow corridors—directly illustrating the incompleteness analyzed
+        in Section~\ref{subsec:algorithm_comparison}.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig_success_rate.png}
+\caption{Success rate (\%) versus number of agents across all four MovingAI
+maps for both \code{even} (solid) and \code{random} (dashed) scenarios
+under the 30\,s timeout.}
+\label{fig:success_rate}
+\end{figure}
+
 \subsection{Runtime Comparison}
+
+Figure~\ref{fig:runtime_scaling} shows median wall-clock runtime (log
+scale) with Q1--Q3 interquartile shading across 5--30 agents on the
+\code{random} scenario suite. Three trends stand out:
+\begin{enumerate}
+  \item \textbf{Predictable polynomial scaling of PP:} Prioritized
+        Planning stays below $1.0$\,s median runtime on every map and agent
+        count tested, ranging from $0.171$\,s (\code{random-32-32-10},
+        $k=5$) to $0.941$\,s (\code{warehouse}, $k=30$), with tight IQRs
+        ($\le 0.08$\,s on $32\times 32$ maps).
+  \item \textbf{Exponential cliff for optimal CBS/ICBS:} On low-conflict
+        instances, CBS and ICBS match PP's speed. However, once congestion
+        triggers cascading corridor or doorway conflicts, runtime jumps by
+        two orders of magnitude—hitting the 30\,s timeout on
+        \code{maze-32-32-4} at $k=20$ and \code{room-32-32-4} at $k=30$.
+        Where optimal search remains tractable under heavy conflict load,
+        ICBS delivers substantial speedups over CBS: for example, on
+        \code{warehouse} (\code{random}, $k=30$), ICBS reduces median
+        runtime from $3.637$\,s (IQR $3.475$\,s) to $0.976$\,s (IQR
+        $0.102$\,s)—a $3.7\times$ speedup and $34\times$ reduction in
+        runtime variance.
+  \item \textbf{ECBS bridges the gap:} On \code{room-32-32-4}
+        (\code{random}, $k=30$), where CBS and ICBS both time out at
+        30\,s, ECBS solves 100\% of instances in a median of $0.496$\,s. On
+        \code{warehouse} (\code{random}, $k=30$), ECBS achieves the fastest
+        median runtime of all four solvers ($0.855$\,s). On easy instances
+        with very few conflicts (e.g., \code{warehouse} \code{even},
+        $k=20$), ECBS incurs slightly higher per-node overhead than CBS/ICBS
+        ($1.401$\,s vs.\ $0.515$\,s) due to maintaining the low-level focal
+        conflict heuristic.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig_runtime_scaling.png}
+\caption{Median wall-clock runtime (log scale) with Q1--Q3 IQR shading
+across 5--30 agents on \code{random} scenarios. Dotted horizontal lines
+indicate the 30\,s timeout.}
+\label{fig:runtime_scaling}
+\end{figure}
+
 \subsection{Solution Quality: SOC and Makespan}
+
+Table~\ref{tab:soc_comparison} compares median Sum of Costs (SOC) across
+representative high-agent settings on each map. Across all 126 instances
+solved by both CBS and ICBS, their SOCs are identical, empirically
+confirming Equation~\eqref{eq:cost_order}. ECBS ($w=1.10$) closely tracks
+the optimal SOC—often matching it identically or adding only $0.1$--$2.3$
+units of cost across 20--30 agents—whereas Prioritized Planning frequently
+forces lower-priority agents into long detours or waiting periods (e.g.,
+on \code{warehouse} \code{random} at $k=30$, PP's median SOC is $2303.39$
+compared to the optimal $2180.54$, an excess cost of $+122.86$ units, or
+$+5.6\%$). Makespan follows the same pattern: in our instrumented ablation
+instances (Table~\ref{tab:icbs_ablation}), optimal solutions maintain
+compact makespans ($30$--$35$ timesteps on $32\times 32$ maps, $63$--$67$
+on \code{maze-32-32-4}, and $139$--$148$ on \code{warehouse}).
+
+\begin{table}[H]
+\centering
+\caption{Median Sum of Costs (SOC) over successful trials at representative
+agent counts. Dashes (\textemdash) indicate 0\% success rate (all trials
+timed out).}
+\label{tab:soc_comparison}
+\tablefont
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+\textbf{Map} & \textbf{Type} & \textbf{$k$} & \textbf{PP} & \textbf{CBS} & \textbf{ECBS ($w=1.10$)} & \textbf{ICBS} \\
+\midrule
+\code{random-32-32-10} & \code{even}   & 20 & 376.86 & 369.27 & 369.27 & 369.27 \\
+\code{random-32-32-10} & \code{random} & 30 & 571.33 & 561.08 & 561.93 & 560.51 \\
+\code{room-32-32-4}    & \code{even}   & 20 & 432.69 & 404.23 & 414.10 & 404.23 \\
+\code{room-32-32-4}    & \code{random} & 20 & 467.76 & 452.57 & 470.93 & 465.00 \\
+\code{room-32-32-4}    & \code{random} & 30 & 692.58 & \textemdash & 691.41 & \textemdash \\
+\code{maze-32-32-4}    & \code{even}   & 15 & 682.39 & 688.24 & 664.31 & 688.24 \\
+\code{maze-32-32-4}    & \code{random} & 10 & 351.35 & 346.78 & 351.35 & 346.78 \\
+\code{warehouse}       & \code{even}   & 20 & 1555.83 & 1555.83 & 1557.24 & 1555.83 \\
+\code{warehouse}       & \code{random} & 30 & 2303.39 & 2180.54 & 2182.88 & 2180.54 \\
+\bottomrule
+\end{tabular}
+\end{table}
+Note that in Table~\ref{tab:soc_comparison}, whenever CBS or ICBS solves
+only a subset of the 5 instances (such as \code{maze-32-32-4} \code{even}
+at $k=15$, where CBS/ICBS solved 1/5 while ECBS solved 4/5), unpaired
+medians are taken over different instance subsets; paired optimality gaps
+are therefore analyzed strictly on common solved instances below.
+
 \subsection{Optimality and Suboptimality Analysis}
+
+On the 129 instances where an optimal reference $C^*$ is known (from CBS or
+ICBS), Figure~\ref{fig:soc_gap}(a) compares the paired relative optimality
+gap of PP and ECBS ($w=1.10$) across all four maps:
+\begin{itemize}
+  \item \textbf{ECBS stays far tighter than its theoretical bound:}
+        Although $w=1.10$ permits up to a $10\%$ cost increase, ECBS
+        achieves an exact optimal solution on 87/129 instances (67.4\%), a
+        mean gap of only $0.103\%$, a median gap of $0.000\%$, and a
+        worst-case gap of $1.275\%$ (observed on \code{room-32-32-4}). On
+        \code{warehouse}, its mean gap is just $0.022\%$ (max $0.114\%$).
+  \item \textbf{PP exhibits heavy-tailed suboptimality:} Prioritized
+        Planning finds the exact optimum on 70/129 instances (54.3\%), with
+        a mean gap of $1.667\%$, but reaches worst-case gaps of $14.09\%$
+        (\code{random-32-32-10}), $16.66\%$ (\code{maze-32-32-4}), and
+        $22.15\%$ (\code{warehouse}) whenever an unlucky priority order
+        forces a late agent to detour around already-parked agents.
+\end{itemize}
 
 \paragraph{ECBS smoke study.}
 We used the first five agents from the bundled \texttt{tiny.scen}, with
@@ -17,7 +233,196 @@ expose a quality trade-off as $w$ changed. The single measured runtime
 per weight includes subprocess overhead and does not support a speedup
 claim. We did not measure a head-to-head comparison against TV2's CBS on
 a warehouse instance in this run.
+
 \subsection{Scalability with Increasing Agent Counts}
+
+To test scalability well beyond the 30-agent ceiling of optimal CBS/ICBS,
+we evaluated ECBS ($w=1.10$, 60\,s timeout) from $k=30$ up to $k=90$ agents
+on \code{random-32-32-10} (\code{random} \#1) and the bundled
+\code{tiny.scen} (\code{results/ecbs\_scaling\_20261224\_113320/}). As
+plotted in Figure~\ref{fig:soc_gap}(b), ECBS solves every instance up to 90
+agents within the 60\,s budget:
+\begin{itemize}
+  \item On \code{random-32-32-10} \#1, runtime grows smoothly from
+        $1.62$\,s at 30 agents to $4.86$\,s at 50 agents, $15.34$\,s at 70
+        agents, and $27.10$\,s at 90 agents.
+  \item Across the entire 30--90 agent range, the gap relative to the
+        independent shortest-path lower bound $LB$ stays below $2.35\%$
+        ($0.86\%$ at $k=30$ rising to $2.17\%$ at $k=90$ on
+        \code{random-32-32-10} \#1). Since $LB \le C^*$, the true
+        optimality gap is guaranteed to be even smaller.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig_soc_gap.png}
+\caption{(a) Mean and maximum optimality gap (\%) relative to optimal
+CBS/ICBS SOC across the four MovingAI maps. (b) ECBS ($w=1.10$) runtime and
+gap relative to the independent shortest-path lower bound as agents scale
+from 30 to 90.}
+\label{fig:soc_gap}
+\end{figure}
+
 \subsection{ICBS Bypass Effectiveness}
+
+To isolate the individual contributions of ICBS's three mechanisms—MDD
+conflict prioritization, bypassing, and MA-CBS merge search ($B=10$)—we
+instrumented \code{src/icbs.py} in-process on representative conflict-heavy
+instances (where \code{bypass=False, prioritize=False, merge\_threshold=None}
+corresponds to plain optimal CBS). Table~\ref{tab:icbs_ablation} and
+Figure~\ref{fig:icbs_ablation} present the results.
+
+\begin{table}[H]
+\centering
+\caption{ICBS ablation study on conflict-heavy instances: CT nodes
+expanded (\textbf{Exp.}), successful bypasses (\textbf{Byp.}), cardinal
+conflicts split (\textbf{Card.}), wall-clock runtime, SOC, and makespan
+(\textbf{MS}).}
+\label{tab:icbs_ablation}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+\textbf{Instance} & \textbf{Variant} & \textbf{Exp.} & \textbf{Byp.} & \textbf{Card.} & \textbf{Time (s)} & \textbf{SOC} & \textbf{MS} \\
+\midrule
+\multirow{3}{*}{\code{room-even\#2} ($k=15$)}
+  & CBS (plain)       & 4,240 & 0 & 0     & 11.939 & 343.220 & 35 \\
+  & ICBS (Prio)       & 1,779 & 0 & 1,771 &  5.805 & 343.220 & 35 \\
+  & ICBS (Full, B=10) & 1,778 & 1 & 1,771 &  5.746 & 343.220 & 35 \\
+\midrule
+\multirow{3}{*}{\code{room-rand\#1} ($k=20$)}
+  & CBS (plain)       & 130 & 0 & 0  & 0.147 & 465.002 & 31 \\
+  & ICBS (Prio)       &  52 & 0 & 48 & 0.084 & 465.002 & 31 \\
+  & ICBS (Full, B=10) &  50 & 2 & 48 & 0.085 & 465.002 & 31 \\
+\midrule
+\multirow{2}{*}{\code{maze-even\#1} ($k=10$)}
+  & CBS (plain)       & 26 & 0 & 0  & 0.270 & 469.291 & 67 \\
+  & ICBS (Full, B=10) & 19 & 0 & 18 & 0.258 & 469.291 & 67 \\
+\midrule
+\multirow{3}{*}{\code{rand-rand\#1} ($k=30$)}
+  & CBS (plain)       & 23 & 0 & 0 & 0.087 & 588.370 & 30 \\
+  & ICBS (Prio)       & 23 & 0 & 3 & 0.092 & 588.370 & 30 \\
+  & ICBS (Full, B=10) & 18 & 7 & 3 & 0.107 & 588.370 & 30 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three clear insights emerge from the ablation:
+\begin{enumerate}
+  \item \textbf{Cardinal conflict prioritization drives the largest tree
+        reductions on bottleneck maps:} On \code{room-even\#2} ($k=15$) and
+        \code{room-rand\#1} ($k=20$), nearly all resolved conflicts are
+        cardinal doorway bottlenecks (1,771 and 48, respectively). Splitting
+        cardinal conflicts first cuts CT expansions by \textbf{58.1\%}
+        ($4,240 \to 1,778$) and \textbf{61.5\%} ($130 \to 50$), yielding
+        $2.08\times$ and $1.73\times$ wall-clock speedups.
+  \item \textbf{Bypassing shines on open maps with equal-cost
+        alternatives:} On \code{random-32-32-10} (\code{random} \#1,
+        $k=30$), where open space provides multiple equal-cost paths,
+        prioritization alone leaves expansions unchanged (23), whereas
+        enabling bypassing performs 7 in-place bypasses and reduces CT
+        expansions by \textbf{21.7\%} ($23 \to 18$). On an even harder
+        unsolved case (\code{room-even\#1}, $k=15$, 15\,s cutoff), ICBS
+        performed 138 bypasses and classified 1,305 cardinal conflicts.
+  \item \textbf{Per-node MDD construction overhead:} Because 8-direction
+        diagonal movement requires tracking \code{(cell, time, diagonals)}
+        in each MDD layer, building MDDs introduces non-trivial constant
+        overhead per CT node. On small trees (e.g., 18--23 nodes), this
+        overhead can slightly offset the fewer expansions, whereas on deep
+        trees (hundreds to thousands of nodes) the exponential pruning pays
+        off decisively.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig_icbs_ablation.png}
+\caption{ICBS component ablation across four conflict-heavy instances: (a)
+high-level CT nodes expanded and (b) wall-clock runtime (log scale).}
+\label{fig:icbs_ablation}
+\end{figure}
+
 \subsection{Statistical Significance Analysis}
+
+Because runtimes are timeout-censored and non-normal, we apply
+non-parametric paired tests across all 160 benchmark instances at
+significance level $\alpha = 0.05$. A global \textbf{Friedman test} on
+paired runtimes strongly rejects the null hypothesis of equal solver
+distributions ($\chi^2 = 130.37$, $p = 4.50 \times 10^{-28}$).
+Table~\ref{tab:stat_tests} reports pairwise \textbf{Wilcoxon signed-rank}
+tests (on runtime and paired SOC) and \textbf{exact McNemar/binomial} tests
+(on paired success/failure outcomes).
+
+\begin{table}[H]
+\centering
+\caption{Pairwise non-parametric statistical tests across the 160 paired
+MovingAI instances ($\alpha = 0.05$; bold $p$-values are statistically
+significant).}
+\label{tab:stat_tests}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Comparison} & \textbf{Success (McNemar $p$)} & \textbf{Runtime (Wilcoxon $p$)} & \textbf{SOC (Wilcoxon $p$)} \\
+\midrule
+PP vs.\ CBS    & $\mathbf{1.86\times 10^{-9}}$ (30:0) & $\mathbf{7.78\times 10^{-20}}$ & $\mathbf{7.52\times 10^{-11}}$ (CBS better) \\
+PP vs.\ ICBS   & $\mathbf{1.49\times 10^{-8}}$ (27:0) & $\mathbf{2.99\times 10^{-13}}$ & $\mathbf{2.38\times 10^{-11}}$ (ICBS better) \\
+PP vs.\ ECBS   & $0.0654$ (9:2)                       & $\mathbf{9.54\times 10^{-20}}$ & $\mathbf{6.76\times 10^{-11}}$ (ECBS better) \\
+ECBS vs.\ CBS  & $\mathbf{2.38\times 10^{-7}}$ (23:0) & $0.1524$ & $\mathbf{3.64\times 10^{-12}}$ (CBS better) \\
+ECBS vs.\ ICBS & $\mathbf{1.91\times 10^{-6}}$ (20:0) & $0.5021$ & $\mathbf{4.55\times 10^{-13}}$ (ICBS better) \\
+ICBS vs.\ CBS  & $0.2500$ (3:0)                       & $0.0540$ & $1.0000$ (identical) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The statistical evidence confirms three key findings:
+\begin{itemize}
+  \item \textbf{Solvability:} Both PP and ECBS achieve statistically
+        significant higher success rates than CBS and ICBS
+        ($p < 2\times 10^{-6}$). The difference between PP (97.5\%) and
+        ECBS (93.1\%) is not significant at $\alpha = 0.05$ ($p = 0.065$),
+        and ECBS actually solved 2 maze instances where PP returned
+        \code{NO\_SOLUTION}.
+  \item \textbf{Runtime:} PP is significantly faster than all three
+        tree-based solvers ($p < 3\times 10^{-13}$). Between ICBS and CBS,
+        ICBS is faster on 88 of 160 instances ($p = 0.054$, borderline at
+        $\alpha=0.05$ because easy low-conflict instances have nearly
+        identical runtimes dominated by subprocess startup).
+  \item \textbf{Solution Quality:} Both optimal solvers achieve
+        significantly lower SOC than ECBS ($p < 5\times 10^{-12}$) and PP
+        ($p < 8\times 10^{-11}$), and ECBS achieves significantly lower SOC
+        than PP ($p = 6.76\times 10^{-11}$, beating PP on 66 instances vs.\
+        15).
+\end{itemize}
+
 \subsection{Discussion and Limitations}
+
+Our experiments highlight clear operational guidelines for choosing a MAPF
+solver:
+\begin{itemize}
+  \item \textbf{Use ICBS} when provable optimality is mandatory and agent
+        density is moderate (e.g., $\le 20$--$30$ agents on open/warehouse
+        maps or $\le 15$ on room maps). It strictly dominates plain CBS in
+        node expansions, variance, and solve count without sacrificing
+        optimality.
+  \item \textbf{Use ECBS ($w=1.10$)} as the default general-purpose solver
+        when near-optimal quality ($<1.3\%$ gap) and high scalability (up
+        to 90+ agents) are both required.
+  \item \textbf{Use Prioritized Planning} when sub-second latency is
+        critical and occasional suboptimality or priority-order failures
+        (which can be mitigated by random priority restarts) are acceptable.
+\end{itemize}
+
+Several practical limitations should be noted when interpreting these
+results. First, all four solvers are implemented in pure Python; while fair
+for relative comparison, absolute runtimes are roughly $20$--$50\times$
+slower than optimized C++ implementations, which lowers the agent count at
+which optimal solvers hit a 30\,s timeout. Second, our primary benchmark
+used 5 scenarios per setting with a 30\,s timeout; larger sample sizes
+(all 25 MovingAI scenarios per map) and longer timeouts (60--300\,s) would
+narrow confidence intervals on borderline comparisons such as ICBS vs.\ CBS.
+Third, Prioritized Planning was evaluated with a single deterministic
+priority order (agent ID $0, \dots, k-1$); randomized restarts or
+longest-path-first ordering would likely reduce its 4 maze failures and
+worst-case 22.15\% optimality gap.

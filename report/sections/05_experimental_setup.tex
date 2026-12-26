@@ -1,10 +1,193 @@
-
 \section{Experimental Setup}
 \label{sec:experimental_setup}
 
+All experiments were designed to evaluate the four implemented MAPF
+algorithms under strictly identical maps, scenarios, movement rules,
+validation criteria, and wall-clock timeout budgets.
+
 \subsection{Experimental Environment}
+
+All benchmark runs, ablation studies, and demos were executed locally on a
+single workstation without GPU acceleration (all solvers are pure Python
+CPU implementations). Table~\ref{tab:exp_env} summarizes the hardware and
+software configuration.
+
+\begin{table}[H]
+\centering
+\caption{Hardware and software experimental environment.}
+\label{tab:exp_env}
+\tablefont
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}p{4.2cm}X@{}}
+\toprule
+\textbf{Component} & \textbf{Specification} \\
+\midrule
+Processor & Apple M5 (ARM64) \\
+Memory & 24\,GB unified RAM \\
+Operating System & macOS 27.2.1 (Build 26B131) \\
+Python Runtime & Python 3.9.6 (isolated \code{.venv} virtual environment) \\
+Core Libraries & NumPy, Pandas, Matplotlib, SciPy, Pytest \\
+Process Isolation & \code{multiprocessing} (\code{spawn} context) for hard per-trial timeout enforcement \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
 \subsection{Benchmark Datasets}
+
+We evaluate the solvers on four diverse maps from the public MovingAI MAPF
+benchmark suite \cite{stern2019mapf}, stored under \code{data/movingAI/}.
+These maps were selected to span distinct topological regimes: open random
+obstacles, structured rooms with narrow single-cell doorways, tight
+corridor mazes, and a large industrial warehouse layout.
+Table~\ref{tab:benchmark_maps} details their exact dimensions, obstacle
+densities, and available scenario files, and Figure~\ref{fig:maps_overview}
+visualizes their spatial structure.
+
+\begin{table}[H]
+\centering
+\caption{Characteristics of the four MovingAI benchmark maps used in this study.}
+\label{tab:benchmark_maps}
+\tablefont
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}lccccX@{}}
+\toprule
+\textbf{Dataset} & \textbf{Size} & \textbf{Walkable} & \textbf{Obstacles} & \textbf{Scen Files} & \textbf{Topology / Challenge} \\
+\midrule
+\code{random-32-32-10} & $32\times 32$ & 922 (90.0\%) & 102 (10.0\%) & 25 even, 25 rand & Open grid with scattered obstacles; many alternative detours \\
+\code{room-32-32-4} & $32\times 32$ & 682 (66.6\%) & 342 (33.4\%) & 25 even, 25 rand & Grid of rooms linked by 1-cell doorways; severe choke points \\
+\code{maze-32-32-4} & $32\times 32$ & 790 (77.1\%) & 234 (22.9\%) & 25 even, 25 rand & Narrow corridors; frequent head-on conflicts and deadlocks \\
+\code{warehouse} & $161\times 63$ & 5,699 (56.2\%) & 4,444 (43.8\%) & 25 even, 25 rand & Large automated warehouse with long shelving aisles \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\textwidth]{fig_maps_overview.png}
+\caption{Visual overview of the four MovingAI benchmark maps. Dark cells
+represent obstacles and light cells represent walkable space.}
+\label{fig:maps_overview}
+\end{figure}
+
 \subsection{Scenario Generation}
+
+Following the standard MovingAI MAPF evaluation protocol
+\cite{stern2019mapf}, each map includes two official scenario families:
+\begin{itemize}
+  \item \textbf{Even scenarios (\code{scen-even/}):} Start--goal pairs
+        are distributed evenly across shortest-path length buckets,
+        producing a controlled mix of short, medium, and long trips.
+  \item \textbf{Random scenarios (\code{scen-random/}):} Start--goal pairs
+        are sampled uniformly at random from walkable cells, often creating
+        dense crossing traffic in the center of the map.
+\end{itemize}
+To construct a $k$-agent MAPF instance from a given \code{.scen} file, we
+select its first $k$ rows in order. All four algorithms are evaluated on
+the exact same $(s_i, g_i)$ pairs for every instance. In addition, the
+repository includes \code{scripts/generate\_scenarios.py} and a small custom
+dataset (\code{data/custom/tiny.map}, \code{tiny.scen}) used for unit
+testing and high-agent ECBS scaling experiments.
+
 \subsection{Experimental Parameters}
+
+Table~\ref{tab:exp_params} lists all parameters used in the primary
+multi-algorithm benchmark (\code{results/benchmark\_raw\_01.csv}) as well as
+the supplementary ECBS scaling study and ICBS ablation experiments.
+
+\begin{table}[H]
+\centering
+\caption{Experimental parameters for the primary benchmark and supplementary studies.}
+\label{tab:exp_params}
+\tablefont
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}p{4.4cm}X@{}}
+\toprule
+\textbf{Parameter} & \textbf{Value / Setting} \\
+\midrule
+Movement model & 8-direction (\code{diagonal=True}), corner cutting enabled (\code{allow\_corner\_cutting=True}) \\
+Action costs & Cardinal move $= 1$, wait $= 1$, diagonal move $= \sqrt{2}$; goal parking free \\
+Agent counts (\code{even}) & $k \in \{5, 10, 15, 20\}$ on all four maps \\
+Agent counts (\code{random}) & $k \in \{5, 10, 20, 30\}$ on all four maps \\
+Instances per setting & First 5 scenarios (\code{scenario\_id} 1--5) per \code{(map, type, k)} \\
+Total primary trials & $4\text{ maps}\times 2\text{ types}\times 4\text{ counts}\times 5\text{ instances} = 160$ instances ($640$ trials) \\
+Per-trial timeout & 30\,s in the 640-trial primary benchmark; 60\,s in the ECBS 30--90 agent scaling study; 15--20\,s in the ICBS ablation \\
+Prioritized Planning & Fixed agent-index order ($0, \dots, k-1$), exact reverse-Dijkstra heuristic \\
+CBS & Optimal best-first Constraint Tree search \\
+ECBS & Suboptimality bound $w = 1.10$ (primary benchmark \& scaling study) \\
+ICBS & MDD conflict prioritization, bypassing, and MA-CBS merge search ($B = 10$, restart enabled) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Note that in the primary benchmark, every trial runs inside a freshly
+spawned Python subprocess (\code{spawn} context) to guarantee hard timeout
+enforcement; consequently, measured wall-clock runtimes include a small
+constant subprocess startup overhead ($\approx 0.17$\,s on $32\times 32$
+maps). Because all four algorithms incur the same overhead, relative
+comparisons remain completely fair.
+
 \subsection{Evaluation Metrics}
+
+We evaluate solver performance using six quantitative metrics:
+\begin{enumerate}
+  \item \textbf{Success Rate (\%):} Percentage of instances in which a
+        solver returns a \code{VALID} collision-free solution within the
+        timeout budget. Failed runs are distinguished as \code{TIMEOUT}
+        versus \code{NO\_SOLUTION} (returned when Prioritized Planning
+        cannot find a valid path under its fixed priority order).
+  \item \textbf{Wall-Clock Runtime (s):} Measured with
+        \code{time.perf\_counter()}. Because timeout-censored runtimes are
+        heavily right-skewed, we report the \textbf{median} and
+        \textbf{interquartile range (IQR = Q3 $-$ Q1)} as primary summary
+        statistics, alongside the arithmetic mean.
+  \item \textbf{Sum of Costs (SOC):} Total path cost across all agents,
+        $\sum_{i=1}^{k} c(p_i)$, computed via \code{src/solution\_metrics.py}.
+  \item \textbf{Makespan:} Maximum completion timestep across all agents,
+        $\max_{i=1,\dots,k}(|p_i| - 1)$, reported in our ablation and demo
+        analyses.
+  \item \textbf{Optimality Gap (\%):} On paired instances where an optimal
+        solver (CBS or ICBS) succeeded, we compute the exact relative gap:
+        \[
+          \mathrm{Gap}_{\mathrm{OPT}}(\%) =
+          \frac{\mathrm{SOC} - C^*}{C^*} \times 100\%.
+        \]
+        For high-agent scaling instances where $C^*$ is unknown, we report
+        the conservative gap relative to the independent shortest-path lower
+        bound $LB \le C^*$. As noted in \cite{stern2019mapf}, the
+        \code{optimal\_length} column in MovingAI \code{.scen} files is a
+        single-agent metric and is never treated as the joint MAPF optimum.
+  \item \textbf{Validity:} Binary pass/fail from
+        \code{validate\_solution()}. Only validated solutions contribute to
+        success rate and SOC statistics.
+\end{enumerate}
+
 \subsection{Experimental Procedure}
+
+The evaluation follows a six-step reproducible workflow:
+\begin{enumerate}
+  \item \textbf{Verification:} Execute the automated test suite
+        (\code{pytest -v}) to verify map parsing, conflict detection,
+        solution validation, and solver invariants (including
+        Equation~\eqref{eq:cost_order}).
+  \item \textbf{Primary Paired Benchmark:} Run
+        \code{scripts/run\_benchmark.py} across all 4 maps, 2 scenario
+        types, 4 agent counts, 5 instances, and 4 algorithms (640 trials,
+        30\,s timeout), logging raw outcomes to
+        \code{results/benchmark\_raw\_01.csv}.
+  \item \textbf{Aggregation:} Run \code{scripts/analyze\_results.py} to
+        compute grouped success rates, median runtimes, IQRs, and median
+        SOCs (\code{results/benchmark\_summary\_01.csv}).
+  \item \textbf{High-Agent Scaling Study:} Run ECBS ($w = 1.10$, 60\,s
+        timeout) from 30 up to 90 agents on \code{random-32-32-10} and
+        \code{tiny.scen} (\code{results/ecbs\_scaling\_20261224\_113320/}).
+  \item \textbf{ICBS Component Ablation:} Instrument \code{src/icbs.py}
+        in-process across four configurations—plain CBS, ICBS with
+        prioritization, ICBS with prioritization + bypassing, and full ICBS
+        ($B=10$)—to isolate CT node expansion reductions and bypass counts.
+  \item \textbf{Statistical Analysis:} Apply non-parametric paired tests
+        (Friedman test across all four solvers, pairwise Wilcoxon
+        signed-rank tests on runtime and SOC, and exact McNemar/binomial
+        tests on paired success/failure outcomes) to assess statistical
+        significance.
+\end{enumerate}

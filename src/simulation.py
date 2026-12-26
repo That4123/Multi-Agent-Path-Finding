@@ -24,7 +24,8 @@ def animate_solution(
     frames_per_step=3,
     save_path=None,
     algorithm_name=None,
-    total_cost=None
+    total_cost=None,
+    subtitle=None,
 ):
     if not paths:
         raise ValueError("No paths to visualize")
@@ -154,8 +155,20 @@ def animate_solution(
         fontsize=14,
         fontweight="bold",
         color="#222222",
-        pad=14
+        pad=26 if subtitle else 14
     )
+
+    if subtitle:
+        ax.text(
+            0.5,
+            1.012,
+            subtitle,
+            transform=ax.transAxes,
+            ha="center",
+            va="bottom",
+            fontsize=10,
+            color="#555555",
+        )
 
     total_frames = (max_steps - 1) * frames_per_step + 1
 

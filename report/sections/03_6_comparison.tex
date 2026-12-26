@@ -1,0 +1,164 @@
+\subsection{Algorithm Comparison and Theoretical Properties}
+\label{subsec:algorithm_comparison}
+
+The four algorithms solve the same problem under the same rules, but they promise
+different things. This section compares what can be proved about them. Measured
+results follow in Section~\ref{sec:experimental_result}.
+
+\subsubsection{Overview}
+
+Table~\ref{tab:algorithm_comparison} summarizes the comparison. Prioritized
+Planning (PP) decides the paths one after another and never changes a path again.
+The other three search a constraint tree and can revise earlier decisions.
+
+\begin{table}[H]
+\centering
+\caption{Theoretical properties of the four algorithms. $C^*$ is the optimal sum
+of costs.}
+\label{tab:algorithm_comparison}
+\tablefont
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}
+    >{\raggedright\arraybackslash}p{2.7cm}
+    *{4}{>{\raggedright\arraybackslash}X}
+@{}}
+\toprule
+& \textbf{PP} & \textbf{CBS} & \textbf{ECBS} & \textbf{ICBS with bypass} \\
+\midrule
+Cost of the answer & No upper bound proved & $C^*$ & At most $w\,C^*$ & $C^*$ \\
+Always finds a solution if one exists & No & Yes & Yes & Yes \\
+Always stops if there is no solution & Yes, but failing proves nothing & No & No
+  & No \\
+Low level & Cheapest path around reserved paths & Cheapest path under constraints
+  & Path within factor $w$, few conflicts & Same as CBS \\
+Next node & No tree & Smallest cost & Few conflicts, cost within factor $w$
+  & Smallest cost \\
+Worst-case time & Polynomial & Exponential & Exponential & Exponential \\
+Must be chosen & Order of the agents & Nothing & Weight $w$ & Nothing \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Solution Quality}
+
+Let $LB$ be the sum of the cheapest path costs when every agent ignores the
+others. Conflicts can only make paths more expensive, so $LB\le C^*$. If all
+algorithms return a solution, their costs satisfy
+\begin{equation}
+  LB \;\le\; C^* = C_{\mathrm{CBS}} = C_{\mathrm{ICBS}}
+  \;\le\; C_{\mathrm{ECBS}} \;\le\; w\,C^*,
+  \qquad C^*\le C_{\mathrm{PP}} .
+  \label{eq:cost_order}
+\end{equation}
+The reasons are:
+\begin{itemize}
+  \item \textbf{CBS} is optimal by Theorem~\ref{thm:cbs_optimal}.
+  \item \textbf{ECBS} is bounded by the argument in Section~\ref{subsec:ecbs}. With
+        $w=1$ it is optimal as well.
+  \item \textbf{ICBS.} A bypass replaces the path of one agent in a node by another
+        path of the same cost that also obeys the constraints of the node
+        \cite{boyarski2015icbs}. The cost and the constraints of the node do not
+        change, so Lemmas~\ref{lem:cbs_bound} and~\ref{lem:cbs_permit} and
+        Theorem~\ref{thm:cbs_optimal} still hold. This works only if the bypass
+        does \emph{not} add a constraint to the node. Such a constraint would
+        remove valid solutions without a second child that keeps them, and the
+        optimal solution could be lost.
+  \item \textbf{PP} returns a valid solution, so it cannot be cheaper than $C^*$.
+        We have no upper bound that holds for every order of the agents.
+\end{itemize}
+
+Equation~\eqref{eq:cost_order} is also useful for testing. A solver that breaks it
+on any instance has an error or uses different movement rules. When $C^*$ is
+unknown because CBS runs out of time, $LB$ takes its place. The gap to $LB$ is
+never smaller than the true gap to $C^*$.
+
+\subsubsection{Completeness}
+
+\paragraph{PP can fail.}
+PP may find no solution although one exists. In Example~\ref{ex:swap}, the agent
+that plans first takes the direct way and parks on its goal. This blocks the
+corridor for the other agent, so both orders fail. CBS solves the same instance
+with cost $4+2\sqrt2\approx6.83$.
+
+\paragraph{The tree-based algorithms.}
+CBS finds a solution whenever one exists (Theorem~\ref{thm:cbs_complete}). The same
+idea works for the other two:
+\begin{itemize}
+  \item \textbf{ECBS.} OPEN always contains a node whose lower bound is at most
+        $C^*$. Every node taken from FOCAL thus has cost at most $w\,C^*$, and by
+        the argument of Lemma~\ref{lem:cbs_finite} its depth is at most $D(wC^*)$.
+        Only finitely many nodes can be taken, so ECBS must stop with a
+        solution.
+  \item \textbf{ICBS.} Its tree obeys the same limits as that of CBS. A bypass is
+        accepted only if it lowers the number of conflicts in the node
+        \cite{boyarski2015icbs}. This can happen only finitely often before the
+        node is split or returned.
+\end{itemize}
+If the instance has no solution, these three algorithms may run for ever. PP always
+stops, but its failure only means that this order did not work.
+
+\subsubsection{Search Effort}
+
+\paragraph{PP is polynomial.}
+PP runs one search per agent. Once all reserved paths have ended, nothing moves any
+more, and the next agent needs fewer than $\abs{V}$ further steps. The last arrival
+is therefore at most $k\abs{V}$. One search sees $O(k\abs{V}^2)$ states, and all
+$k$ searches together see $O(k^2\abs{V}^2)$ states. Each state costs an additional
+logarithmic factor for the heap.
+
+\paragraph{The other three are exponential.}
+CBS may expand $2^{O(k\abs{V}C^*)}$ nodes
+(Section~\ref{subsubsec:cbs_complexity}). For ECBS, the same argument gives
+$2^{O(k\abs{V}wC^*)}$. This bound is not smaller, although ECBS is designed to be
+faster: a worst-case bound does not show how well the search is guided. ICBS keeps
+the worst case of CBS, because it splits like CBS when no bypass exists. NP-hardness
+(Theorem~\ref{thm:np_hard}) suggests that for optimal algorithms, exponential
+time in the worst case cannot be avoided on general graphs.
+
+What the improvements change is the usual size of the tree:
+\begin{itemize}
+  \item CBS must expand \emph{every} node with cost below $C^*$ before it can
+        return.
+  \item ECBS may skip such nodes and go directly to a node with few conflicts, as
+        long as its cost stays within the bound.
+  \item ICBS saves two new nodes each time a bypass replaces a split.
+\end{itemize}
+How much this helps depends on the map and on the number of agents, so it must be
+measured.
+
+\subsubsection{The Shared Example}
+
+The instance of Figure~\ref{fig:cbs_example} shows these differences on a small
+scale. Its lower bound is $LB=8+3\sqrt2\approx12.24$.
+\begin{itemize}
+  \item PP depends on the order. The order $a_1,a_2,a_3$ costs $13.90$, while
+        $a_2,a_1,a_3$ costs $12.24$.
+  \item CBS always returns $12.24$. This equals $LB$, which confirms that
+        it is optimal: no valid solution can be cheaper than $LB$.
+  \item ECBS with $w=1.5$ may return any valid solution of cost up to
+        $1.5\cdot12.24\approx18.36$, although it often finds a cheaper one.
+  \item ICBS returns $12.24$. In the root, both conflicts can be removed by
+        bypasses of equal cost, first for $a_1$ and then for $a_3$, so no split is
+        needed.
+\end{itemize}
+
+\subsubsection{Which Algorithm to Choose}
+
+The theory suggests the following choice.
+\begin{itemize}
+  \item \textbf{PP} when an answer is needed quickly and a failure is acceptable,
+        for example because another order can be tried.
+  \item \textbf{CBS} when the cost must be optimal and there are few conflicts. It
+        also gives the reference value $C^*$ for the other algorithms.
+  \item \textbf{ICBS with bypass} in the same cases as CBS, when agents have many
+        paths of equal cost.
+  \item \textbf{ECBS} when there are too many agents for CBS, but a limit on the
+        extra cost is still required.
+\end{itemize}
+Section~\ref{sec:experimental_result} examines whether the measurements agree with
+this.
+
+\todo{Before submission: check that the final ECBS code allows corner cutting, and
+that the final ICBS code adds no constraint after a bypass. Otherwise the table
+does not describe our programs.}

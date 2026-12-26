@@ -93,6 +93,7 @@ def run_benchmark(
     optimal_soc_lookup=None,
     map_name="unknown",
     scenario_id=0,
+    scenario_type="unknown",
     timeout_sec=None,
     diagonal=True,
 ):
@@ -146,6 +147,7 @@ def run_benchmark(
             record = {
                 "algorithm": algorithm_name,
                 "map_name": map_name,
+                "scenario_type": scenario_type,
                 "scenario_id": scenario_id,
                 "agents": agent_count,
                 "trial": trial + 1,
@@ -201,10 +203,15 @@ def run_benchmark(
 
             results.append(record)
 
+            scen_label = (
+                "{} [{} #{}]".format(map_name, scenario_type, scenario_id)
+                if scenario_type != "unknown"
+                else map_name
+            )
             print(
                 "{} | {} | {} agents | trial {} | {} | {:.4f}s".format(
                     algorithm_name,
-                    map_name,
+                    scen_label,
                     agent_count,
                     trial + 1,
                     record["status"],
@@ -218,7 +225,7 @@ def run_benchmark(
     return results
 
 
-def save_results(results, output_csv):
+def save_results(results, output_csv, overwrite=False):
     """Save benchmark results to CSV."""
 
     output = Path(output_csv)
@@ -227,6 +234,7 @@ def save_results(results, output_csv):
     columns = [
         "algorithm",
         "map_name",
+        "scenario_type",
         "scenario_id",
         "agents",
         "trial",
@@ -237,17 +245,19 @@ def save_results(results, output_csv):
         "errors",
     ]
 
-    write_header = not output.exists() or output.stat().st_size == 0
+    mode = "w" if overwrite else "a"
+    write_header = overwrite or not output.exists() or output.stat().st_size == 0
 
     with output.open(
-        "a",
+        mode,
         newline="",
         encoding="utf-8"
     ) as file:
 
         writer = csv.DictWriter(
             file,
-            fieldnames=columns
+            fieldnames=columns,
+            extrasaction="ignore",
         )
 
         if write_header:

@@ -1,66 +1,122 @@
+"""Run a single MAPF solver demo on a MovingAI (or custom) scenario."""
+
 import argparse
 import time
 
-import src.register_solvers
+import src.register_solvers  # noqa: F401
 
 from configs import demo_config as config
+from src.movingai_dataset import (
+    SCENARIO_TYPES,
+    format_datasets_table,
+    resolve_scenario,
+)
 from src.movingai_parser import load_map, load_scenarios
-from src.solution_validator import validate_solution
-from src.solution_metrics import solution_cost
 from src.simulation import animate_solution
+from src.solution_metrics import solution_cost
+from src.solution_validator import validate_solution
 from src.solver_registry import get_solver
 
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Run MAPF solver demo"
+        description="Run a MAPF solver demo on MovingAI benchmark scenarios."
     )
 
-    parser.add_argument("--map", default=config.MAP_PATH)
-    parser.add_argument("--scen", default=config.SCEN_PATH)
+    parser.add_argument(
+        "--list",
+        action="store_true",
+        help="List available MovingAI datasets under --movingai-root and exit",
+    )
+    parser.add_argument(
+        "--movingai-root",
+        default=config.MOVINGAI_ROOT,
+        help="Root directory containing MovingAI map folders (default: {})".format(
+            config.MOVINGAI_ROOT
+        ),
+    )
+    parser.add_argument(
+        "--dataset",
+        default=config.DATASET,
+        help="MovingAI dataset name or map stem (default: {})".format(
+            config.DATASET
+        ),
+    )
+    parser.add_argument(
+        "--scen-type",
+        choices=SCENARIO_TYPES,
+        default=config.SCEN_TYPE,
+        help="MovingAI scenario family: even or random (default: {})".format(
+            config.SCEN_TYPE
+        ),
+    )
+    parser.add_argument(
+        "--scen-id",
+        type=int,
+        default=config.SCEN_ID,
+        help="MovingAI scenario index, e.g. 1..25 (default: {})".format(
+            config.SCEN_ID
+        ),
+    )
+
+    # Optional explicit file overrides (e.g. for custom .map/.scen files)
+    parser.add_argument(
+        "--map",
+        default=None,
+        help="Explicit path to a .map file (overrides --dataset when paired with --scen)",
+    )
+    parser.add_argument(
+        "--scen",
+        default=None,
+        help="Explicit path to a .scen file (overrides --dataset/--scen-type/--scen-id)",
+    )
 
     parser.add_argument(
         "--algorithm",
-        default=config.ALGORITHM
+        default=config.ALGORITHM,
+        help="Registered solver name (default: {})".format(config.ALGORITHM),
     )
-
     parser.add_argument(
         "--agents",
         type=int,
-        default=config.NUM_AGENTS
+        default=config.NUM_AGENTS,
+        help="Number of agents to take from the scenario (default: {})".format(
+            config.NUM_AGENTS
+        ),
     )
-
     parser.add_argument(
         "--diagonal",
         action=argparse.BooleanOptionalAction,
-        default=config.DIAGONAL_MOVEMENT
+        default=config.DIAGONAL_MOVEMENT,
+        help="Allow 8-direction movement (default: {})".format(
+            config.DIAGONAL_MOVEMENT
+        ),
     )
-
     parser.add_argument(
         "--allow-corner-cutting",
         action=argparse.BooleanOptionalAction,
-        default=True,
+        default=getattr(config, "ALLOW_CORNER_CUTTING", True),
         help="Allow diagonal moves past obstacle corners (default: True)",
     )
-
     parser.add_argument(
         "--animate",
         action=argparse.BooleanOptionalAction,
-        default=config.SHOW_ANIMATION
+        default=config.SHOW_ANIMATION,
     )
-
     parser.add_argument(
         "--output",
-        default=config.OUTPUT_GIF
+        default=config.OUTPUT_GIF,
     )
-
     parser.add_argument("--weight", type=float, help="ECBS weight (default: 1.10)")
     parser.add_argument(
         "--merge-threshold",
         type=int,
         help="ICBS merge threshold B (default: 10; negative disables merging)",
     )
+
     args = parser.parse_args()
+    if (args.map is None) != (args.scen is None):
+        parser.error("Provide both --map and --scen together, or omit both to use --dataset")
     if args.weight is not None and args.algorithm != "ECBS":
         parser.error("--weight requires --algorithm ECBS")
     if args.merge_threshold is not None and args.algorithm != "ICBS":
@@ -68,32 +124,50 @@ def parse_args():
     return args
 
 
+def _resolve_paths(args):
+    if args.map is not None and args.scen is not None:
+        return args.map, args.scen, None
+    map_path, scen_path = resolve_scenario(
+        args.dataset,
+        scen_type=args.scen_type,
+        scen_id=args.scen_id,
+        root=args.movingai_root,
+    )
+    label = "{} ({} #{})".format(args.dataset, args.scen_type, args.scen_id)
+    return str(map_path), str(scen_path), label
+
+
 def main():
     args = parse_args()
 
-    map_data = load_map(args.map)
-    scenarios = load_scenarios(args.scen)
+    if args.list:
+        print(format_datasets_table(args.movingai_root))
+        return
+
+    map_path, scen_path, dataset_label = _resolve_paths(args)
+
+    map_data = load_map(map_path)
+    scenarios = load_scenarios(scen_path)
 
     if args.agents <= 0:
         raise ValueError("--agents must be positive")
 
     if len(scenarios) < args.agents:
-        raise ValueError("Not enough scenarios for requested agents")
+        raise ValueError(
+            "Not enough scenarios in {} ({} available, {} requested)".format(
+                scen_path, len(scenarios), args.agents
+            )
+        )
 
     selected = scenarios[:args.agents]
-
-    starts = {
-        i: item.start
-        for i, item in enumerate(selected)
-    }
-
-    goals = {
-        i: item.goal
-        for i, item in enumerate(selected)
-    }
+    starts = {i: item.start for i, item in enumerate(selected)}
+    goals = {i: item.goal for i, item in enumerate(selected)}
 
     print("Algorithm:", args.algorithm)
-    print("Map:", args.map)
+    if dataset_label:
+        print("Dataset:", dataset_label)
+    print("Map:", map_path)
+    print("Scenario:", scen_path)
     print("Number of agents:", args.agents)
 
     solver = get_solver(args.algorithm)
@@ -121,7 +195,7 @@ def main():
             goals,
             diagonal=args.diagonal,
             allow_corner_cutting=args.allow_corner_cutting,
-            **options
+            **options,
         )
     elif args.algorithm in ("PrioritizedPlanning", "CBS"):
         paths = solver(
@@ -144,7 +218,7 @@ def main():
         paths,
         expected_starts=starts,
         expected_goals=goals,
-        diagonal=args.diagonal
+        diagonal=args.diagonal,
     )
 
     print("\nValidation:", validation)
@@ -152,10 +226,7 @@ def main():
     if not validation.valid:
         return
 
-    soc = solution_cost(
-        paths,
-        diagonal=args.diagonal
-    )
+    soc = solution_cost(paths, diagonal=args.diagonal)
 
     print("\nRuntime: {:.6f} seconds".format(runtime))
     print("SOC: {:.3f}".format(soc))
@@ -166,7 +237,9 @@ def main():
             paths,
             interval=config.ANIMATION_INTERVAL,
             frames_per_step=config.FRAMES_PER_STEP,
-            save_path=args.output
+            save_path=args.output,
+            algorithm_name=args.algorithm,
+            total_cost=soc,
         )
 
 

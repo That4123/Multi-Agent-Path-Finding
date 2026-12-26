@@ -22,7 +22,9 @@ def animate_solution(
     paths,
     interval=65,
     frames_per_step=3,
-    save_path=None
+    save_path=None,
+    algorithm_name=None,
+    total_cost=None
 ):
     if not paths:
         raise ValueError("No paths to visualize")
@@ -140,8 +142,15 @@ def animate_solution(
         robots[agent_id] = (robot, label)
         trails[agent_id] = trail
 
+    header = algorithm_name if algorithm_name else "Multi-Agent Path Finding"
+    cost_suffix = (
+        " | Total Cost: {:.3f}".format(total_cost)
+        if total_cost is not None
+        else ""
+    )
+
     title = ax.set_title(
-        "Multi-Agent Path Finding",
+        "{}{} | Step 0.0".format(header, cost_suffix),
         fontsize=14,
         fontweight="bold",
         color="#222222",
@@ -182,7 +191,7 @@ def animate_solution(
             )
 
         title.set_text(
-            "Multi-Agent Path Finding | Step {:.1f}".format(timestep)
+            "{}{} | Step {:.1f}".format(header, cost_suffix, timestep)
         )
 
         return (

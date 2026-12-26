@@ -1,0 +1,147 @@
+\subsection{Computational Complexity of MAPF}
+\label{subsec:np_hardness}
+
+This section shows that finding an optimal MAPF solution is NP-hard. The proof
+is a reduction from 3SAT and follows Theorem~5 of Yu and LaValle
+\cite{yu2015optimal}. They prove it for general graphs in which every action
+costs $1$, and so do we. What this means for our grid is discussed at the end.
+
+\paragraph{The two decision problems.}
+An optimization problem is at least as hard as its yes/no version, so we study
+the following question.
+\begin{itemize}
+  \item \textbf{MAPF-SOC.} Given a graph, a start and a goal for each agent, and
+        a number $K$, is there a valid solution with $SOC\le K$? Every move and
+        every wait costs $1$.
+  \item \textbf{3SAT.} Given Boolean variables $x_1,\dots,x_n$ and clauses
+        $c_1,\dots,c_m$, each joining three literals of different variables by
+        ``or'', can we choose true or false for every variable so that all
+        clauses are true? 3SAT is NP-complete \cite{garey1979computers}.
+\end{itemize}
+If we could compute an optimal MAPF solution in polynomial time, we could
+compare its cost with $K$ and answer MAPF-SOC. It is therefore enough to turn
+every 3SAT formula into a MAPF-SOC instance with the same answer.
+
+\begin{theorem}[Yu and LaValle \cite{yu2015optimal}]
+\label{thm:np_hard}
+MAPF-SOC is NP-hard. Hence, finding a solution with minimum sum of costs on a
+general graph is NP-hard.
+\end{theorem}
+
+\paragraph{Construction.}
+Figure~\ref{fig:reduction} shows an example. We build the graph in three steps.
+\begin{enumerate}
+  \item \textbf{Variables.} For each variable $x_i$, add a start $v_i$ and a goal
+        $v_i'$, joined by two separate paths of $m+2$ edges: an upper path and a
+        lower path. One \emph{variable agent} goes from $v_i$ to $v_i'$.
+  \item \textbf{Clauses.} For each clause $c_j$, add a start $u_j$ for one
+        \emph{clause agent}. For each of its three literals, add one edge from
+        $u_j$ to the vertex at distance $j$ from $v_i$: on the upper path if the
+        literal is $x_i$, and on the lower path if it is $\lnot x_i$.
+  \item \textbf{Clause goals.} Add a path $u_1',u_2',\dots,u_m'$, where $u_j'$ is
+        the goal of clause agent $j$. Join its last vertex $u_m'$ to every
+        $v_i$.
+\end{enumerate}
+Finally, set $K=(n+m)(m+2)$. The graph has $O(nm)$ vertices and is built in
+polynomial time.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    scale=1.25,
+    dot/.style={circle,draw,fill=white,inner sep=1.6pt},
+    var/.style={circle,draw,fill=blue!15,inner sep=1pt,minimum size=6mm,font=\small},
+    cl/.style={circle,draw,fill=orange!25,inner sep=1pt,minimum size=6mm,font=\small},
+    goal/.style={circle,draw,dashed,inner sep=1pt,minimum size=6mm,font=\small}]
+  \foreach \i/\y in {1/3.6,2/1.8,3/0} {
+    \node[var] (v\i) at (0,\y) {$v_\i$};
+    \node[goal] (w\i) at (4,\y) {$v_\i'$};
+    \foreach \d in {1,2,3} {
+      \node[dot] (up\i\d) at (\d,\y+0.38) {};
+      \node[dot] (lo\i\d) at (\d,\y-0.38) {};
+    }
+    \draw (v\i)--(up\i1)--(up\i2)--(up\i3)--(w\i);
+    \draw (v\i)--(lo\i1)--(lo\i2)--(lo\i3)--(w\i);
+    \node[font=\small,anchor=west] at (4.45,\y) {variable $x_\i$};
+  }
+  \node[goal] (g2) at (-1.5,1.8) {$u_2'$};
+  \node[goal] (g1) at (-2.6,1.8) {$u_1'$};
+  \draw (g1)--(g2);
+  \foreach \i in {1,2,3} \draw (g2)--(v\i);
+  \node[cl] (c1) at (1.0,5.0) {$u_1$};
+  \node[cl] (c2) at (2.5,5.0) {$u_2$};
+  \begin{scope}[orange!80!black,thick]
+    \draw (c1) -- (up11);
+    \draw (c1) to[bend left=16] (lo21);
+    \draw (c1) to[bend right=15] (up31);
+  \end{scope}
+  \begin{scope}[green!45!black,thick,densely dashed]
+    \draw (c2) to[bend left=22] (lo12);
+    \draw (c2) to[bend left=20] (up22);
+    \draw (c2) to[bend left=24] (up32);
+  \end{scope}
+\end{tikzpicture}
+\caption{The graph for
+$(x_1\lor\lnot x_2\lor x_3)\land(\lnot x_1\lor x_2\lor x_3)$, with $n=3$, $m=2$
+and $K=20$. Blue and orange circles are starts, dashed circles are goals. The
+colored edges join each clause to its three literals; lines that only cross do
+not meet.}
+\label{fig:reduction}
+\end{figure}
+
+\paragraph{Every agent needs at least $m+2$ steps.}
+Give every vertex a level: $v_i$ has level $0$, a vertex at distance $d$ from
+$v_i$ on either path has level $d$, $u_j$ has level $j+1$, and $u_j'$ has level
+$-(m-j+1)$. Every edge of the graph changes the level by exactly $1$. A variable
+agent must climb from level $0$ to level $m+2$. A clause agent must descend from
+level $j+1$ to level $-(m-j+1)$, which is also $m+2$ levels. So every agent
+needs at least $m+2$ steps, and the sum of costs is at least $K$. A solution of
+cost $K$ exists only if every agent moves one level in the right direction in
+every step, without waiting.
+
+\begin{proof}[Proof of Theorem~\ref{thm:np_hard}]
+We show that the formula can be satisfied if and only if the instance has a
+valid solution of cost at most $K$.
+
+\emph{From an assignment to a solution.} Take values that satisfy the formula.
+If $x_i$ is true, variable agent $i$ takes the lower path, otherwise the upper
+path. Every clause $c_j$ has a true literal. Its agent enters the path of that
+literal, which is free of variable agents, walks left to $v_i$, and continues
+over $u_m'$ to $u_j'$. All agents start at once and never wait, so each needs
+exactly $m+2$ steps and the total is $K$. There is no conflict:
+\begin{itemize}
+  \item At time $t\ge1$, clause agent $j$ is at level $j+1-t$. Two clause agents
+        are therefore always at different levels, so they never meet or swap.
+        They also stop on different goals.
+  \item A variable agent and a clause agent use different paths, so they could
+        only meet at some $v_i$. The variable agent leaves $v_i$ at time $0$, and
+        a clause agent arrives there at time $j+1\ge2$.
+\end{itemize}
+
+\emph{From a solution to an assignment.} Take a valid solution of cost at most
+$K$. As shown above, every agent then moves one level in its own direction in
+every step. A variable agent that only climbs must stay on its upper or its lower
+path: the only other way up leads to some $u_j$, and no edge leads further up
+from there. Set $x_i$ to false if its agent uses the upper path, and to true if it
+uses the lower path. A clause agent that only descends must enter the path of one
+of its literals at distance $j$ and walk left to $v_i$. If the variable agent used
+the same path, the two agents would walk towards each other on one line, so they
+would meet in a vertex or swap over an edge. The solution is valid, so the
+variable agent uses the other path, and this literal is true. Every clause thus
+has a true literal, and the formula is satisfied.
+\end{proof}
+
+We also checked this construction with a program. On more than $100{,}000$ random
+formulas with 3 or 4 variables and at most 10 clauses, the formula had a
+satisfying assignment exactly when the instance had a solution of cost $K$. This
+is only a test of the construction, not a part of the proof.
+
+\paragraph{What the theorem says about our problem.}
+Problem~\ref{prob:mapf} asks for the smallest sum of costs. The theorem shows
+that, unless $\mathrm{P}=\mathrm{NP}$, no algorithm solves this problem in
+polynomial time on every graph. It does not directly cover the special case used
+in our experiments, because the graph above is not a grid with 8 directions and
+all its moves cost $1$. We therefore do not claim a proof for our exact grid
+model. The theorem still explains why known optimal solvers such as CBS can need
+exponential time, and why it is useful to give up some solution quality, as
+ECBS does, or the guarantee, as Prioritized Planning does.

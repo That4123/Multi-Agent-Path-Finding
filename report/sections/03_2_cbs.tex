@@ -1,2 +1,395 @@
 \subsection{Conflict-Based Search}
 \label{subsec:conflict_based_search}
+
+Conflict-Based Search (CBS) finds a solution with the smallest possible sum of
+costs \cite{sharon2015cbs}. Its idea is simple: let every agent take its own
+cheapest path, look for a conflict, and forbid it. A conflict can be removed in
+two ways, by changing the path of the first agent or of the second. CBS keeps
+both options and always continues with the cheapest one. It works on two levels:
+\begin{itemize}
+  \item the \textbf{high level} looks for conflicts and adds constraints;
+  \item the \textbf{low level} finds the cheapest path of \emph{one} agent that
+        obeys the constraints of that agent.
+\end{itemize}
+CBS therefore never searches the joint moves of all agents. It solves many
+single-agent problems instead.
+
+\subsubsection{Constraints and the Constraint Tree}
+
+\begin{definition}[Constraint]
+A \emph{vertex constraint} $(a_i,v,t)$ forbids agent $a_i$ to be in cell $v$ at
+time $t$. An \emph{edge constraint} $(a_i,u,v,t)$ forbids agent $a_i$ to move from
+$u$ to $v$ between time $t-1$ and time $t$. A path is \emph{consistent} with a
+set of constraints if it breaks none of the constraints of its agent.
+\end{definition}
+
+Every conflict gives two constraints, one for each agent:
+\begin{itemize}
+  \item if $a_i$ and $a_j$ are both in $v$ at time $t$, the constraints are
+        $(a_i,v,t)$ and $(a_j,v,t)$;
+  \item if $a_i$ moves from $u$ to $v$ while $a_j$ moves from $v$ to $u$, arriving
+        at time $t$, they are $(a_i,u,v,t)$ and $(a_j,v,u,t)$.
+\end{itemize}
+
+\begin{definition}[Constraint tree]
+The \emph{constraint tree} (CT) is a binary tree. Each node $N$ stores a set of
+constraints, one cheapest consistent path for every agent, and the cost of $N$,
+which is the sum of the costs of these paths. The root has no constraints. A child
+has all constraints of its parent and one new constraint. A node whose paths have
+no conflict is a \emph{goal node}.
+\end{definition}
+
+\subsubsection{High-Level Search}
+
+Algorithm~\ref{alg:cbs} shows the high level. It is a best-first search on the
+CT: OPEN is a priority queue, and the node with the smallest cost is always taken
+first. If its paths have no conflict, they are the answer. Otherwise the node is
+split at its earliest conflict. Only one agent gets a new constraint in each
+child, so only this agent is planned again.
+
+\begin{algorithm}[H]
+\caption{High level of CBS, adapted from \cite{sharon2015cbs}}
+\label{alg:cbs}
+\begin{algorithmic}[1]
+\Require a MAPF instance with $k$ agents
+\Ensure an optimal valid solution
+\State $R.\mathit{constraints}\gets\emptyset$
+\State $R.\mathit{paths}\gets$ the cheapest path of every agent
+  \Comment{low level}
+\State insert $R$ into OPEN
+\While{OPEN is not empty}
+  \State $N\gets$ node of OPEN with the smallest cost
+    \Comment{ties: fewest conflicts, then oldest}
+  \State remove $N$ from OPEN
+  \If{$N.\mathit{paths}$ has no conflict}
+    \State \Return $N.\mathit{paths}$
+  \EndIf
+  \State $C\gets$ the earliest conflict in $N.\mathit{paths}$
+  \For{each of the two agents $a_i$ in $C$}
+    \State $N'\gets$ copy of $N$
+    \State add the constraint of $a_i$ from $C$ to $N'.\mathit{constraints}$
+    \State $N'.\mathit{paths}[a_i]\gets$ cheapest consistent path of $a_i$
+      \Comment{low level}
+    \If{such a path exists}
+      \State $N'.\mathit{cost}\gets$ sum of the costs of $N'.\mathit{paths}$
+      \State insert $N'$ into OPEN
+    \EndIf
+  \EndFor
+\EndWhile
+\State \Return no solution
+\end{algorithmic}
+\end{algorithm}
+
+\subsubsection{Low-Level Search}
+\label{subsubsec:cbs_low_level}
+
+The low level is Space-Time A* (Section~\ref{subsec:space_time_astar}) with
+constraints instead of a reservation table. A state is a pair (cell, time). A
+state or a move that breaks a constraint is skipped. The search orders its states
+by $f=g+h$, where $h$ is the true cost to the goal on the empty map. This
+heuristic is computed once for each agent and used in every node of the tree.
+
+Three details are important for correctness.
+\begin{itemize}
+  \item \textbf{Cost and time are separate.} A diagonal move costs $\sqrt2$ but
+        takes one timestep. The search therefore stores both $g$ and the time.
+        If a state is reached twice, the cheaper way is kept.
+  \item \textbf{When an agent may stop.} The agent stays on its goal for ever. It
+        may stop there only after the last vertex constraint on its goal.
+        Otherwise it would break this constraint while parked.
+  \item \textbf{The search always ends.} Let $\tau$ be the time of the last
+        constraint of the agent ($\tau=0$ if there is none), and let $n$ be the
+        number of cells from which the goal can be reached. After time $\tau$
+        nothing is forbidden, so the agent can follow a cheapest path on the empty
+        map. Such a path never repeats a cell and has at most $n-1$ steps. Some
+        cheapest consistent path, if one exists, thus has at most $\tau+n-1$
+        steps, and the search needs no later states.
+\end{itemize}
+
+\subsubsection{Worked Example}
+
+Figure~\ref{fig:cbs_example} shows three agents on a small grid. Alone, their
+cheapest paths cost $1+2\sqrt2$, $4$ and $3+\sqrt2$, together $8+3\sqrt2\approx
+12.24$. Figure~\ref{fig:cbs_tree} shows the tree that our program builds.
+
+\begin{figure}[H]
+\centering
+\newcommand{\cbsgrid}{
+  \foreach \x in {0,2,3,5} \fill[black!70] (\x,4) rectangle (\x+1,5);
+  \draw[gray!60] (0,0) grid (6,5);
+  \foreach \x in {0,...,5} \node[font=\scriptsize] at (\x+0.5,5.3) {$\x$};
+  \foreach \y in {0,...,4} \node[font=\scriptsize] at (-0.3,4.5-\y) {$\y$};
+  \foreach \x/\y/\c in {3/3/green!50!black,5/1/orange!80!black,1/1/blue!70}
+    \draw[dashed,thick,\c] (\x+0.12,\y+0.12) rectangle (\x+0.88,\y+0.88);
+}
+\newcommand{\cbsstarts}{
+  \foreach \x/\y/\c/\n in {1/0/green!25/1,1/1/orange!30/2,5/2/blue!20/3}
+    \node[circle,draw,fill=\c,inner sep=0.8pt,font=\scriptsize]
+      at (\x+0.5,\y+0.5) {$a_\n$};
+}
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\begin{tikzpicture}[scale=0.92]
+  \cbsgrid
+  \draw[-{Stealth},very thick,green!50!black]
+    (1.5,0.5)--(2.5,1.5)--(3.5,2.5)--(3.5,3.5);
+  \draw[-{Stealth},very thick,orange!80!black] (1.5,1.56)--(5.5,1.56);
+  \draw[-{Stealth},very thick,blue!70] (5.5,2.5)--(4.5,1.44)--(1.85,1.44);
+  \draw[red,very thick] (2.5,1.5) circle (0.33);
+  \draw[red,very thick] (3.5,1.5) circle (0.33);
+  \cbsstarts
+\end{tikzpicture}
+\caption{Root: two conflicts}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\begin{tikzpicture}[scale=0.92]
+  \cbsgrid
+  \draw[-{Stealth},very thick,green!50!black]
+    (1.5,0.5)--(1.5,1.5)--(2.5,2.5)--(3.5,3.5);
+  \draw[-{Stealth},very thick,orange!80!black] (1.5,1.56)--(5.5,1.56);
+  \draw[-{Stealth},very thick,blue!70]
+    (5.5,2.5)--(3.5,2.5)--(2.5,1.44)--(1.85,1.44);
+  \cbsstarts
+\end{tikzpicture}
+\caption{Answer: no conflicts, same cost}
+\end{subfigure}
+\caption{The example instance. Circles are starts, dashed squares are goals, dark
+cells are obstacles. Red circles mark conflicts. The numbers are the column $x$
+and the row $y$.}
+\label{fig:cbs_example}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    every node/.style={font=\footnotesize},
+    ct/.style={draw,rounded corners=2pt,align=center,minimum width=4.1cm,
+               inner sep=4pt},
+    arr/.style={-{Stealth},thick},
+    con/.style={fill=white,inner sep=1.5pt}]
+  \node[ct,fill=blue!8] (r) at (0,0)
+    {\textbf{1.} cost $12.24$, 2 conflicts\\first: $a_1,a_2$ in $(2,3)$, $t=1$};
+  \node[ct,fill=blue!8] (l) at (-3.3,-2.4)
+    {\textbf{2.} cost $12.24$, 1 conflict\\$a_2,a_3$ in $(3,3)$, $t=2$};
+  \node[ct] (q) at (3.3,-2.4) {cost $13.07$, no conflict\\not expanded};
+  \node[ct] (a) at (-5.0,-4.8) {cost $13.07$, no conflict\\not expanded};
+  \node[ct,fill=green!15,very thick] (b) at (0.2,-4.8)
+    {\textbf{3.} cost $12.24$, no conflict\\returned};
+  \draw[arr] (r)--node[con]{$(a_1,(2,3),1)$}(l);
+  \draw[arr] (r)--node[con]{$(a_2,(2,3),1)$}(q);
+  \draw[arr] (l)--node[con]{$(a_2,(3,3),2)$}(a);
+  \draw[arr] (l)--node[con]{$(a_3,(3,3),2)$}(b);
+\end{tikzpicture}
+\caption{The constraint tree of the example. The label of an arrow is the new
+constraint. The bold numbers give the order in which nodes are taken from OPEN.}
+\label{fig:cbs_tree}
+\end{figure}
+
+In the root, $a_1$ and $a_2$ meet in cell $(2,3)$ at time $1$. If $a_1$ must avoid
+this cell, it has another path of the same cost. If $a_2$ must avoid it, its path
+becomes more expensive, and the total is $6+5\sqrt2\approx13.07$. CBS continues
+with the cheaper child. There, $a_2$ and $a_3$ meet in $(3,3)$ at time $2$, and
+$a_3$ can go around at no extra cost. The new node has no conflict, so CBS returns
+it. Two nodes with cost $13.07$ are also valid solutions, but they were created
+and never taken. CBS made 5 nodes and took 3 of them from OPEN.
+
+CBS also solves the instance of Example~\ref{ex:swap}, where the two agents must
+swap places. Its answer costs $4+2\sqrt2\approx6.83$, the same as the
+solution given there.
+
+\subsubsection{Optimality}
+
+The proofs in this and the next section follow Sharon et al.
+\cite{sharon2015cbs}. We changed them where they use that all costs are whole
+numbers, because our diagonal moves cost $\sqrt2$. We say that a node $N$
+\emph{permits} a valid solution $P$ if $P$ is consistent with all constraints of
+$N$. The paths stored in $N$ may be different from $P$.
+
+\begin{lemma}
+\label{lem:cbs_bound}
+If $N$ permits a valid solution $P$, then $N.\mathit{cost}\le SOC(P)$.
+\end{lemma}
+\begin{proof}
+The low level gives every agent a cheapest path among all its consistent paths.
+The path of the same agent in $P$ is also consistent, so it costs at least as
+much. Adding over all agents gives the claim.
+\end{proof}
+
+\begin{lemma}
+\label{lem:cbs_permit}
+Before every iteration of the main loop, each valid solution is permitted by at
+least one node in OPEN.
+\end{lemma}
+\begin{proof}
+We use induction. At the start, OPEN contains only the root, which has no
+constraints and permits every valid solution. Now suppose that the claim holds
+and that node $N$ is taken from OPEN and split. Let $P$ be a valid solution. If
+another node in OPEN permits $P$, nothing changes. Otherwise $N$ permits $P$.
+Since $P$ has no conflict, the two agents do not both do what the conflict
+describes: they are not both in $v$ at time $t$, or do not both make the two
+opposite moves. So $P$ obeys at least one of the two new constraints, and the
+child with this constraint permits $P$. The low level finds a path for this
+child, because the path in $P$ is consistent. The child is thus inserted into
+OPEN.
+\end{proof}
+
+\begin{theorem}[Optimality]
+\label{thm:cbs_optimal}
+If CBS returns a solution, its sum of costs is the smallest possible, $C^*$.
+\end{theorem}
+\begin{proof}
+Suppose CBS returns the paths of node $G$. They have no conflict, so they form a
+valid solution and $G.\mathit{cost}\ge C^*$. Let $P^*$ be an optimal solution.
+Just before $G$ was taken, some node $N$ in OPEN permitted $P^*$
+(Lemma~\ref{lem:cbs_permit}), and $N.\mathit{cost}\le C^*$
+(Lemma~\ref{lem:cbs_bound}). CBS takes the cheapest node, so
+$G.\mathit{cost}\le N.\mathit{cost}\le C^*$. Both together give
+$G.\mathit{cost}=C^*$.
+\end{proof}
+
+The proof uses only that the cheapest node is taken first and that the low level
+is optimal. It does not depend on which conflict is split or on how ties are
+broken. These choices can only change the running time.
+
+\subsubsection{Completeness}
+
+\begin{lemma}
+\label{lem:cbs_finite}
+For every number $C$, the constraint tree has only finitely many nodes with cost
+at most $C$.
+\end{lemma}
+\begin{proof}
+A child has one more constraint than its parent, so its paths cannot be cheaper.
+Costs therefore never decrease from a parent to a child, and all ancestors of a
+node with cost at most $C$ also have cost at most $C$.
+
+Consider a node with cost at most $C$. Every action costs at least $1$, so no
+path has more than $C$ steps. After time $C$ all agents are parked on different
+goals, and no conflict is possible. Every new constraint therefore has a time
+$t\le C$. There are at most $k\abs{V}C$ such vertex constraints and $2k\abs{E}C$
+such edge constraints. A constraint is never added twice on one branch, because
+the paths of a node already obey all its constraints and so cannot cause the same
+conflict again. The depth of these nodes is thus at most
+\begin{equation}
+  D(C)=k\,(\abs{V}+2\abs{E})\,C .
+  \label{eq:cbs_depth}
+\end{equation}
+A binary tree of limited depth has finitely many nodes.
+\end{proof}
+
+\begin{theorem}[Completeness for solvable instances]
+\label{thm:cbs_complete}
+If the instance has a valid solution, CBS returns one after a finite number of
+steps.
+\end{theorem}
+\begin{proof}
+Let $C^*$ be the optimal cost. By Lemmas~\ref{lem:cbs_bound}
+and~\ref{lem:cbs_permit}, OPEN always contains a node with cost at most $C^*$. CBS
+takes the cheapest node, so it only takes nodes with cost at most $C^*$. There are
+finitely many of them (Lemma~\ref{lem:cbs_finite}), and each is taken at most
+once. OPEN never becomes empty, so CBS must stop by returning a solution.
+\end{proof}
+
+\paragraph{Instances without a solution.}
+CBS is not guaranteed to notice that an instance has no solution. Take a map with
+only two cells and two agents that must swap. No valid solution exists, but the
+agents can always wait longer, so CBS adds constraints for later and later times
+and never stops. Sharon et al. suggest testing whether an instance is solvable
+before running CBS \cite{sharon2015cbs}. Our program uses a time limit instead. A
+timeout therefore does not prove that there is no solution.
+
+\subsubsection{Time and Memory}
+\label{subsubsec:cbs_complexity}
+
+\paragraph{Number of nodes.}
+By the proof above, CBS only expands nodes with cost at most $C^*$, and their
+depth is at most $D(C^*)$. On our grid $\abs{E}\le4\abs{V}$, so
+$D(C^*)\le9k\abs{V}C^*$. The number of expanded nodes is therefore at most
+\[
+  2^{D(C^*)+1}-1 \;=\; 2^{O(k\abs{V}C^*)} .
+\]
+Each expanded node creates at most two new nodes. Sharon et al. give the bound
+$2^{\abs{V}C^*}$, counting vertex constraints only \cite{sharon2015cbs}. Both are
+worst-case bounds. In practice the tree depends on how many conflicts must be
+solved, not only on the number of agents.
+
+\paragraph{One low-level search.}
+Let $T$ be the largest time that the search considers. All
+constraints come from conflicts in expanded nodes and have times up to $C^*$, so
+$T\le C^*+\abs{V}$. There are at most $\abs{V}T$ states with at most 9 actions
+each, so the heap receives $O(\abs{V}T)$ entries. Constraints are stored in hash
+sets and are checked in $O(1)$ time on average. Counting the conflicts with other
+agents needs a table that takes $O(kT)$ time to build. One search costs
+\[
+  O\bigl(\abs{V}T\log(\abs{V}T)+kT\bigr)
+\]
+time on average and $O(\abs{V}T+kT)$ memory. The heuristic needs one run of
+Dijkstra's algorithm per agent, $O(\abs{V}\log\abs{V})$, only once before the
+search.
+
+\paragraph{Other work for one node.}
+Let $d$ be the depth of the node, $L$ the length of its longest path, and $q$ its
+number of conflicts. Table~\ref{tab:cbs_node} lists the steps. Conflicts between
+two agents that were not planned again are copied from the parent. Only $k-1$
+pairs must be checked instead of all $k(k-1)/2$.
+
+\begin{table}[H]
+\centering
+\caption{Work for one new node, without the low-level search}
+\label{tab:cbs_node}
+\tablefont
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}Xll@{}}
+\toprule
+\textbf{Step} & \textbf{Data structure} & \textbf{Time} \\
+\midrule
+Copy the constraints and select those of one agent & list & $O(d)$ \\
+Copy the references to the paths & hash table & $O(k)$ \\
+Compare the new path with all others & lists & $O(kL)$ \\
+Sort the conflicts by time & list & $O(q\log q)$ \\
+Insert into OPEN with $M$ nodes & binary heap & $O(\log M)$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Memory.}
+A node stores its constraints, references to $k$ paths, one new path and its
+conflicts, so it needs $O(d+k+L+q)$ memory. All created nodes stay in memory until
+they are taken from OPEN, so the total can also grow exponentially. A node could
+store only its newest constraint and find the others through its ancestors
+\cite{sharon2015cbs}. We copy the list because it is simpler.
+
+\subsubsection{Design Choices}
+
+\begin{itemize}
+  \item \textbf{Fewer conflicts among equally cheap paths.} An agent often has
+        many cheapest paths. When two states have the same $f$, our low level
+        prefers the one with fewer conflicts with the current paths of the other
+        agents, as in \cite{sharon2015cbs}. In the example, this is why the child
+        with constraint $(a_2,(2,3),1)$ has no conflict at all. The number of
+        conflicts comes after $f$ in the order, so the path is still a cheapest
+        one and Theorem~\ref{thm:cbs_optimal} holds.
+  \item \textbf{Fewer conflicts among equally cheap nodes.} OPEN is ordered by
+        cost, then by the number of conflicts, then by age.
+  \item \textbf{Rounded keys.} Adding $\sqrt2$ in a different order changes the
+        last digits of a floating-point number, so two equal costs may look
+        different. We round the keys to 9 decimals. This does not mix up
+        different costs: two different sums of costs $C_1$ and $C_2$ of the form
+        $a+b\sqrt2$ differ by at least $1/(C_1+C_2)$, which is far larger than
+        $10^{-9}$ in our experiments.
+\end{itemize}
+
+\todo{After the experiments: effect of the first choice (on and off), and the
+share of the running time spent in the low level.}
+
+\subsubsection{Strengths and Weaknesses}
+
+CBS is optimal, and it is fast when conflicts are few or when they happen in
+narrow places. In a bottleneck, a few constraints are enough to decide who goes
+first. Open areas are harder. There, two agents often have many cheapest paths
+that all cross each other, and CBS must rule out these combinations one by one
+before it accepts a higher cost \cite{sharon2015cbs}. The tree then grows
+exponentially. The next two sections deal with this problem in different ways:
+ECBS accepts a slightly higher cost, and ICBS avoids some of the splits.

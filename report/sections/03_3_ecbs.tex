@@ -7,7 +7,7 @@ conflicts \cite{barer2014ecbs}. The objective is sum of costs (SOC). Agents
 may wait or move to valid neighbors; they continue to occupy their goals after
 their paths end without incurring additional cost. The default grid allows
 cardinal and diagonal steps costing $1$ and $\sqrt{2}$, respectively, and
-disallows corner cutting. Waiting costs $1$. The four-neighbor mode uses unit
+allows corner cutting by default (configurable via \texttt{allow\_corner\_cutting}). Waiting costs $1$. The four-neighbor mode uses unit
 costs for all actions.
 
 \paragraph{Low-level focal search.}

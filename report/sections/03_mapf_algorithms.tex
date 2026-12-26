@@ -3,7 +3,49 @@
 
 \subsection{Overview of MAPF Algorithms}
 
-\todo{Compare the three approaches: planning all agents together, one by one, and in two levels (CBS). Include a table of strengths and weaknesses, and say where our four algorithms fit. Read: Sharon \S3.1--3.2 and \S3.3.1--3.3.2 (p.~4--6); Silver, Introduction (p.~1).}
+MAPF solvers broadly fall into three algorithmic paradigms depending on how
+they couple the search spaces of the $k$ agents \cite{sharon2015cbs,silver2005cooperative}:
+\begin{enumerate}
+  \item \textbf{Coupled (joint-state) search:} Treats all $k$ agents as a
+        single composite agent in the $k$-agent joint state space $V^k$.
+        Joint A* is complete and optimal, but its branching factor grows as
+        $b^k$ ($9^k$ on an 8-connected grid), making it intractable beyond a
+        handful of agents.
+  \item \textbf{Decoupled (sequential) search:} Plans one agent at a time in a
+        single-agent space-time graph while avoiding previously planned paths
+        (e.g., Prioritized Planning / Cooperative A*). Each search is
+        polynomial in $|V|$, yielding very fast runtimes, but decisions are
+        never revised—so the approach is neither complete nor optimal.
+  \item \textbf{Two-level conflict-driven search:} Keeps planning decoupled at
+        the low level (fast single-agent searches) while coordinating conflicts
+        at a high-level Constraint Tree (CT). Conflict-Based Search (CBS)
+        recovers completeness and exact optimality without exploring the full
+        $k$-agent state space unless conflicts force coupling; ECBS relaxes the
+        CT search with a bounded-suboptimal focal list ($w \ge 1$); and ICBS
+        prunes the CT via MDD conflict prioritization, bypassing, and
+        meta-agent merging while preserving optimality.
+\end{enumerate}
+
+Table~\ref{tab:paradigm_overview} summarizes the strengths and weaknesses of
+these three paradigms and shows where our four implemented algorithms fit.
+
+\begin{table}[H]
+\centering
+\caption{Comparison of the three main MAPF algorithmic paradigms.}
+\label{tab:paradigm_overview}
+\tablefont
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}p{2.9cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.0cm}@{}}
+\toprule
+\textbf{Paradigm} & \textbf{Strengths} & \textbf{Weaknesses} & \textbf{Our Solvers} \\
+\midrule
+Coupled (Joint A*) & Complete and optimal; simple formulation & Exponential $9^k$ branching factor; fails even for small $k$ & (Baseline reference only) \\
+Decoupled (One-by-one) & Polynomial time per agent; scales easily to many agents & Incomplete (priority deadlocks); unbounded suboptimality & Prioritized Planning (\S\ref{subsec:prioritized_planning}) \\
+Two-level (CBS family) & Complete; optimal (CBS/ICBS) or $w$-bounded (ECBS); avoids joint space when conflicts are sparse & Exponential worst-case CT size under dense corridor congestion & CBS (\S\ref{subsec:conflict_based_search}), ECBS (\S\ref{subsec:ecbs}), ICBS (\S\ref{subsec:icbs}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \input{sections/03_1_prioritized_planning}
 \input{sections/03_2_cbs.tex}

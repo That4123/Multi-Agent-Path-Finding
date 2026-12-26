@@ -125,9 +125,11 @@ The following topics are outside the scope of this project:
         agent has several goals or receives a new goal after it arrives.
 \end{itemize}
 
-The experiments use three types of maps: a random grid, a warehouse and a game
-map. All algorithms are written in Python. Their running times can be compared
-with each other, but not directly with published results of programs written in
+The experiments use four maps from the public MovingAI benchmark: a random grid
+(\code{random-32-32-10}), a room grid (\code{room-32-32-4}), a narrow-corridor
+maze (\code{maze-32-32-4}), and a large warehouse (\code{warehouse-10-20-10-2-1}).
+All algorithms are written in Python. Their running times can be compared with
+each other, but not directly with published results of programs written in
 other languages.
 
 \subsection{Project Contributions}
@@ -136,16 +138,21 @@ The main contributions of the group are:
 \begin{itemize}
   \item an implementation of four MAPF algorithms behind one common interface:
         Prioritized Planning with Space-Time A* and a Reservation Table, CBS,
-        ECBS, and ICBS with bypass;
-        \todo{Check when the code is final: CBS is merged, ICBS is a full
-        solver, and all four follow Table~\ref{tab:mapf_variant}.}
+        ECBS, and ICBS (with conflict prioritization, bypassing, and MA-CBS
+        merge search), all adhering to the shared rules in
+        Table~\ref{tab:mapf_variant};
   \item a common framework that reads the benchmark maps and scenarios, runs
         every algorithm with a time limit, checks every solution, and animates
         the paths;
   \item collision tests that check the paths of every algorithm independently
         of the algorithm's own code;
-  \item an experimental comparison of the four algorithms on three maps.
-        \todo{Add the main finding in one sentence.}
+  \item an experimental comparison of the four algorithms across four MovingAI
+        maps (160 paired instances, 640 trials), showing that ECBS ($w=1.10$)
+        achieves the best overall trade-off (93.1\% success rate within a
+        0.103\% mean optimality gap), while ICBS cuts optimal CBS tree
+        expansions by up to 61.5\% on bottleneck maps and Prioritized Planning
+        delivers sub-second planning (97.5\% success) at the cost of
+        incompleteness and up to 22.15\% suboptimality.
 \end{itemize}
 
 Appendix~\ref{sec:team_contributions} lists the work of each member.

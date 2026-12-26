@@ -1,14 +1,193 @@
 \subsection{Prioritized Planning}
 \label{subsec:prioritized_planning}
 
-\todo{Idea and pseudocode. Compare LRA*, CA*, HCA* and WHCA* briefly: ours is CA* with the true-distance heuristic of HCA*. Cite \cite{silver2005cooperative}. Read: Silver p.~1--4; our \code{src/prioritized.py}.}
+\subsubsection{Core Idea and Variants}
 
-\todo{Reservation Table: what it stores, and why each check takes $O(1)$ time on average. Read: Silver, Cooperative A* (p.~2); class \code{ReservationTable} in \code{src/space\_time\_astar.py}.}
+Prioritized Planning decouples the $k$-agent problem into $k$ sequential
+single-agent searches \cite{silver2005cooperative}. Given a priority ordering
+$(a_{\pi(1)}, \dots, a_{\pi(k)})$, each agent computes a cheapest collision-free
+path in space-time while treating all higher-priority agents as moving
+obstacles recorded in a shared \emph{Reservation Table}. Once an agent's path
+is found, it is committed to the table and never revised.
 
-\todo{Correctness: why the returned paths never collide. No paper: read \code{is\_allowed} and \code{can\_park} in \code{src/space\_time\_astar.py}.}
+Silver~\cite{silver2005cooperative} introduced a progression of cooperative
+planners:
+\begin{itemize}
+  \item \textbf{LRA* (Local Repair A*):} Plans each agent independently and
+        replans locally upon imminent collision; prone to livelock in tight
+        corridors.
+  \item \textbf{CA* (Cooperative A*):} Plans sequentially in space-time against
+        a shared Reservation Table using a simple geometric heuristic (e.g.,
+        Manhattan/octile distance).
+  \item \textbf{HCA* (Hierarchical Cooperative A*):} Replaces the geometric
+        heuristic with exact reverse-resumable 2D distances to the goal,
+        avoiding dead-end exploration.
+  \item \textbf{WHCA* (Windowed HCA*):} Restricts space-time reservations to a
+        sliding horizon of $w$ timesteps to bound search effort in real-time
+        games, at the cost of no global completion guarantee.
+\end{itemize}
+Our implementation in \code{src/prioritized.py} is \textbf{CA* equipped with
+the exact true-distance heuristic of HCA*} (\code{distances\_to\_goal} via
+reverse Dijkstra). Algorithm~\ref{alg:pp} summarizes the procedure.
 
-\todo{Weaknesses: not complete and not optimal. Show that both orders fail on Example~\ref{ex:swap}. Read: Silver, end of Cooperative A* (p.~2) and start of Windowed HCA* (p.~3); Sharon \S3.2.1 (p.~4--5).}
+\begin{algorithm}[H]
+\caption{Prioritized Planning (\code{src/prioritized.py})}
+\label{alg:pp}
+\begin{algorithmic}[1]
+\Require Map $G=(V,E)$, starts $\{s_i\}$, goals $\{g_i\}$, priority order $\pi=(a_{\pi(1)},\dots,a_{\pi(k)})$
+\Ensure Valid paths $\{p_1,\dots,p_k\}$ or \textsc{Failure}
+\State $R \gets \text{empty \code{ReservationTable}}$
+\State $P \gets \{\}$
+\For{$j = 1$ \textbf{to} $k$}
+    \State $a \gets a_{\pi(j)}$
+    \State $h_a \gets \Call{DistancesToGoal}{G, g_a}$ \Comment{Reverse Dijkstra on 2D grid}
+    \State $p_a \gets \Call{SpaceTimeAStar}{G, s_a, g_a, R, h_a}$
+    \If{$p_a = \textsc{None}$}
+        \State \Return \textsc{Failure}
+    \EndIf
+    \State $R.\Call{Reserve}{p_a}$
+    \State $P[a] \gets p_a$
+\EndFor
+\State \Return $P$
+\end{algorithmic}
+\end{algorithm}
 
-\todo{Worst-case time and memory. No paper: we work it out from \code{space\_time\_astar} in our code.}
+\subsubsection{Reservation Table}
 
-\todo{Design choices: the heuristic and the order of the agents, with a small ablation. Read: Silver, results (p.~4--6).}
+Class \code{ReservationTable} in \code{src/space\_time\_astar.py} stores the
+trajectories of all previously planned agents in four hash-based structures
+plus one scalar:
+\begin{itemize}
+  \item \code{\_cells}: hash set of occupied space-time pairs $(v, t)$ for
+        $0 \le t \le T_i$;
+  \item \code{\_moves}: hash set of directed transitions $(u, v, t)$ for every
+        non-wait move $p_i(t-1)=u \to p_i(t)=v$;
+  \item \code{\_parked}: hash map $g_i \mapsto T_i$ recording when agent $a_i$
+        permanently stops on its goal;
+  \item \code{\_last\_visit}: hash map $v \mapsto \max\{t : \text{some agent visits } v \text{ at } t\}$;
+  \item \code{last\_time}: maximum arrival time $\max_i T_i$ among reserved
+        agents.
+\end{itemize}
+Because set membership and dictionary lookups in Python hash tables execute in
+$O(1)$ expected time, every query—\code{is\_occupied(v, t)},
+\code{is\_allowed(u, v, t)}, and \code{can\_park(v, t)}—runs in $O(1)$ average
+time regardless of how many agents have already been planned.
+
+\subsubsection{Correctness}
+
+\begin{proposition}[Collision freedom of Prioritized Planning]
+If Algorithm~\ref{alg:pp} returns a set of paths $P=\{p_1,\dots,p_k\}$, then
+$P$ is a valid MAPF solution free of vertex and swapping conflicts.
+\end{proposition}
+\begin{proof}
+We proceed by induction on the number of planned agents $j$. For $j=1$, a
+single path on walkable cells has no conflicts. Suppose the first $j-1$ paths
+are mutually conflict-free and have been inserted into $R$. When planning
+agent $a_{\pi(j)}$, \code{space\_time\_astar} verifies at $t=0$ that
+$\neg R.\code{is\_occupied}(s, 0)$. For every step $u \to v$ arriving at $t$,
+it requires $R.\code{is\_allowed}(u, v, t)$, which checks both:
+(i) $\neg R.\code{is\_occupied}(v, t)$, ruling out any vertex conflict with a
+moving agent ($(v,t)\in\code{\_cells}$) or a parked agent
+($v\in\code{\_parked}$ with $t \ge \code{\_parked}[v]$); and
+(ii) $(v, u, t) \notin \code{\_moves}$ whenever $u \neq v$, ruling out any
+swapping conflict. Finally, the search accepts goal state $(g, T)$ only if
+$R.\code{can\_park}(g, T)$ holds—that is, $g \notin \code{\_parked}$ and
+$T > \code{\_last\_visit}[g]$—guaranteeing that parking on $g$ for all
+$t \ge T$ never collides with any earlier agent that passes through $g$ at a
+later timestep. Thus $p_{\pi(j)}$ has no conflict with any of the first $j-1$
+paths, completing the induction.
+\end{proof}
+
+\subsubsection{Weaknesses: Incompleteness and Suboptimality}
+
+Prioritized Planning is neither \emph{complete} nor \emph{optimal}
+\cite{silver2005cooperative,sharon2015cbs}. Because higher-priority agents
+never reconsider their paths, an early agent can permanently block a corridor
+needed by a later agent.
+
+This failure occurs on Example~\ref{ex:swap} (Figure~\ref{fig:swap_instance})
+under \textbf{both} possible priority orders:
+\begin{itemize}
+  \item \textbf{Order $(a_1, a_2)$:} Agent $a_1$ plans first and takes the
+        direct 1-step path $p_1=((2,0),(3,0))$, parking permanently on $(3,0)$
+        at $t=1$. Since $(3,0)$ is $a_2$'s start cell, $a_2$ must leave $(3,0)$
+        by $t=1$, which forces it to move to $(2,0)$—triggering a swapping
+        conflict with $a_1$. Hence $a_2$ has no valid path and PP fails.
+  \item \textbf{Order $(a_2, a_1)$:} Symmetrically, $a_2$ takes
+        $p_2=((3,0),(2,0))$ and parks on $(2,0)$ at $t=1$, blocking $a_1$'s
+        start cell with the same swapping conflict. Again PP fails, even though
+        Example~\ref{ex:swap} admits an optimal solution of cost
+        $4+2\sqrt{2}\approx 6.83$.
+\end{itemize}
+Even when PP succeeds, a fixed priority order can force lower-priority agents
+into arbitrarily long detours, yielding unbounded suboptimality (up to 22.15\%
+above $C^*$ in our Section~\ref{sec:experimental_result} benchmarks).
+
+\subsubsection{Worst-Case Time and Memory Complexity}
+
+In \code{space\_time\_astar}, all timesteps $t \ge t_{\max}=\code{reservations.last\_time}$
+are folded into $(v, t_{\max})$, bounding the reachable space-time state space
+for agent $j$ to at most $S_j = |V|(t_{\max}^{(j)} + 1)$ states. Each state
+has at most $9$ outgoing actions, and each transition check takes $O(1)$
+average time. Thus one Space-Time A* call runs in $O(S_j \log S_j)$ time and
+uses $O(S_j)$ memory (for \code{best\_cost}, \code{parents}, and
+\code{frontier}), plus $O(|V|\log|V|)$ time for \code{distances\_to\_goal}.
+Because each new agent needs at most $|V|$ extra steps after the previous
+agents stop moving, $t_{\max}^{(j)} \le j|V|$, so $S_j = O(j|V|^2)$. Summing
+over all $k$ agents gives a worst-case time complexity of
+$O(k^2 |V|^2 \log(k|V|))$ and memory complexity of $O(k|V|^2)$—strictly
+polynomial in both $k$ and $|V|$.
+
+\subsubsection{Design Choices and Small Ablation}
+
+Two design choices govern PP's practical performance \cite{silver2005cooperative}:
+(i) using the exact reverse-Dijkstra heuristic (\code{distances\_to\_goal})
+rather than octile distance, which prevents dead-end search expansions in mazes
+and rooms at a negligible $O(|V|\log|V|)$ setup cost; and (ii) the agent priority ordering. Table~\ref{tab:pp_order_ablation} compares
+three deterministic orderings across all 40 instances per map on all four
+MovingAI maps: input order (default), longest shortest-path first, and shortest
+shortest-path first.
+
+\begin{table}[H]
+\centering
+\caption{Ablation of agent priority ordering in Prioritized Planning across 40
+instances per map (20 \code{even} + 20 \code{random}).}
+\label{tab:pp_order_ablation}
+\tablefont
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+\textbf{Map (40 inst.)} & \textbf{Ordering} & \textbf{Solved} & \textbf{Success} & \textbf{Mean SOC (solved)} \\
+\midrule
+\multirow{3}{*}{\code{maze-32-32-4}}
+  & Input order    & 36 / 40 & 90.0\%  & 566.77 \\
+  & Longest-first  & 40 / 40 & 100.0\% & 610.83 \\
+  & Shortest-first & 31 / 40 & 77.5\%  & 507.58 \\
+\midrule
+\multirow{3}{*}{\code{room-32-32-4}}
+  & Input order    & 40 / 40 & 100.0\% & 326.49 \\
+  & Longest-first  & 40 / 40 & 100.0\% & 329.74 \\
+  & Shortest-first & 40 / 40 & 100.0\% & 319.47 \\
+\midrule
+\multirow{3}{*}{\code{random-32-32-10}}
+  & Input order    & 40 / 40 & 100.0\% & 271.24 \\
+  & Longest-first  & 40 / 40 & 100.0\% & 277.28 \\
+  & Shortest-first & 40 / 40 & 100.0\% & 267.60 \\
+\midrule
+\multirow{3}{*}{\code{warehouse}}
+  & Input order    & 40 / 40 & 100.0\% & 1100.68 \\
+  & Longest-first  & 40 / 40 & 100.0\% & 1117.42 \\
+  & Shortest-first & 40 / 40 & 100.0\% & 1080.99 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Ordering reveals a clear trade-off matching Silver~\cite{silver2005cooperative}:
+\textbf{longest-first} eliminates all 4 deadlocks on \code{maze-32-32-4}
+(lifting success from 90.0\% to 100.0\%) because long-trip agents traverse
+narrow corridors before short-trip agents park on goals that block them.
+Conversely, \textbf{shortest-first} causes 9 maze failures (77.5\% success),
+yet achieves the lowest average SOC on \code{room-32-32-4},
+\code{random-32-32-10}, and \code{warehouse} where open space prevents
+deadlocks.

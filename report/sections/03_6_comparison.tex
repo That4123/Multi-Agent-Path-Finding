@@ -157,8 +157,8 @@ The theory suggests the following choice.
         extra cost is still required.
 \end{itemize}
 Section~\ref{sec:experimental_result} examines whether the measurements agree with
-this.
-
-\todo{Before submission: check that the final ECBS code allows corner cutting, and
-that the final ICBS code adds no constraint after a bypass. Otherwise the table
-does not describe our programs.}
+this. Both implementation invariants assumed by Table~\ref{tab:algorithm_comparison}
+were verified in the final codebase: \code{solve\_ecbs} enables corner cutting by
+default (\code{allow\_corner\_cutting=True} in \code{src/ecbs.py}), and
+\code{apply\_bypass\_to\_node} in \code{src/icbs\_bypass.py} updates only the
+node's paths and cost without mutating its constraint set.

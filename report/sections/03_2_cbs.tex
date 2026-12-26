@@ -381,8 +381,42 @@ store only its newest constraint and find the others through its ancestors
         $10^{-9}$ in our experiments.
 \end{itemize}
 
-\todo{After the experiments: effect of the first choice (on and off), and the
-share of the running time spent in the low level.}
+\paragraph{Empirical effect of low-level conflict tie-breaking and runtime breakdown.}
+Table~\ref{tab:cbs_tiebreak_ablation} measures the impact of the first design
+choice (\code{avoid\_conflicts=True} vs.\ \code{False} in \code{src/cbs.py})
+together with the fraction of wall-clock runtime spent inside the low-level
+search (\code{low\_level\_sec}). Breaking equal-$f$ ties toward fewer conflicts
+consistently shrinks the Constraint Tree by $2\times$ to $7\times$ across open,
+room, maze, and warehouse maps (e.g., from $8,354$ to $4,240$ expansions on
+\code{room-32-32-4} \code{even} \#2 and from $28$ to $4$ expansions on
+\code{warehouse} \code{random} \#1). On small trees ($<30$ expansions),
+one-time reverse-Dijkstra heuristic precomputation accounts for most of the
+runtime, so the low-level search takes only $20\%$--$30\%$ of total time; on
+deep conflict trees, however, repeated low-level replanning dominates,
+consuming \textbf{89\%--94\%} of total CBS runtime.
+
+\begin{table}[H]
+\centering
+\caption{Effect of low-level conflict-avoidance tie-breaking (\code{avoid\_conflicts})
+and share of CBS runtime spent in the low-level search (\textbf{LL\%}).}
+\label{tab:cbs_tiebreak_ablation}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{\textbf{\code{avoid\_conflicts=True}}} & \multicolumn{3}{c}{\textbf{\code{avoid\_conflicts=False}}} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+\textbf{Instance} & \textbf{Exp.} & \textbf{Time (s)} & \textbf{LL\%} & \textbf{Exp.} & \textbf{Time (s)} & \textbf{LL\%} \\
+\midrule
+\code{random-32-32-10 even\#1} ($k=20$)   &     8 &  0.049 & 20.5\% &    41 &  0.059 & 24.1\% \\
+\code{random-32-32-10 rand\#1} ($k=30$)   &    23 &  0.090 & 30.4\% &    89 &  0.121 & 20.0\% \\
+\code{room-32-32-4 even\#2} ($k=15$)      & 4,240 & 12.110 & 93.9\% & 8,354 & 12.967 & 89.1\% \\
+\code{maze-32-32-4 even\#1} ($k=10$)      &    26 &  0.264 & 92.1\% &    51 &  0.236 & 89.1\% \\
+\code{warehouse rand\#1} ($k=30$)         &     4 &  0.471 & 28.3\% &    28 &  0.808 & 56.0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsubsection{Strengths and Weaknesses}
 

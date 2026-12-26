@@ -37,6 +37,13 @@ def parse_args():
     )
 
     parser.add_argument(
+        "--allow-corner-cutting",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Allow diagonal moves past obstacle corners (default: True)",
+    )
+
+    parser.add_argument(
         "--animate",
         action=argparse.BooleanOptionalAction,
         default=config.SHOW_ANIMATION
@@ -48,9 +55,16 @@ def parse_args():
     )
 
     parser.add_argument("--weight", type=float, help="ECBS weight (default: 1.10)")
+    parser.add_argument(
+        "--merge-threshold",
+        type=int,
+        help="ICBS merge threshold B (default: 10; negative disables merging)",
+    )
     args = parser.parse_args()
     if args.weight is not None and args.algorithm != "ECBS":
         parser.error("--weight requires --algorithm ECBS")
+    if args.merge_threshold is not None and args.algorithm != "ICBS":
+        parser.error("--merge-threshold requires --algorithm ICBS")
     return args
 
 
@@ -87,7 +101,36 @@ def main():
     start_time = time.perf_counter()
     if args.algorithm == "ECBS":
         weight = 1.10 if args.weight is None else args.weight
-        paths = solver(map_data, starts, goals, w=weight, diagonal=args.diagonal)
+        paths = solver(
+            map_data,
+            starts,
+            goals,
+            w=weight,
+            diagonal=args.diagonal,
+            allow_corner_cutting=args.allow_corner_cutting,
+        )
+    elif args.algorithm == "ICBS":
+        options = {}
+        if args.merge_threshold is not None:
+            options["merge_threshold"] = (
+                None if args.merge_threshold < 0 else args.merge_threshold
+            )
+        paths = solver(
+            map_data,
+            starts,
+            goals,
+            diagonal=args.diagonal,
+            allow_corner_cutting=args.allow_corner_cutting,
+            **options
+        )
+    elif args.algorithm in ("PrioritizedPlanning", "CBS"):
+        paths = solver(
+            map_data,
+            starts,
+            goals,
+            diagonal=args.diagonal,
+            allow_corner_cutting=args.allow_corner_cutting,
+        )
     else:
         paths = solver(map_data, starts, goals)
     runtime = time.perf_counter() - start_time

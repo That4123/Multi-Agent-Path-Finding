@@ -7,11 +7,16 @@ Luật di chuyển, chi phí và heuristic dùng chung với src/space_time_asta
 
 import heapq
 import math
+import time as _time
 from collections import Counter
 from itertools import count
 
 from src.core import position_at
 from src.space_time_astar import ACTIONS, EPSILON, distances_to_goal
+
+
+class SearchTimeout(Exception):
+    """Raised when low-level search exceeds its deadline."""
 
 
 class OtherPaths:
@@ -45,16 +50,34 @@ class OtherPaths:
         return cells, moves
 
 
-def find_path(map_data, start, goal, constraints=(), h=None, other_paths=()):
+def find_path(
+    map_data,
+    start,
+    goal,
+    constraints=(),
+    h=None,
+    other_paths=(),
+    diagonal=True,
+    allow_corner_cutting=True,
+    deadline=None,
+):
     """Tìm đường rẻ nhất thỏa mọi ràng buộc, hoặc None nếu không có.
 
     constraints: các Constraint của riêng robot này.
     h: kết quả distances_to_goal(map_data, goal), truyền vào để khỏi tính lại.
     other_paths: đường của các robot khác. Chỉ dùng để chọn giữa các đường
         có chi phí bằng nhau: ưu tiên đường ít va chạm. Chi phí không đổi.
+    diagonal: cho phép đi 8 hướng (True) hoặc chỉ 4 hướng (False).
+    allow_corner_cutting: cho phép đi chéo sát góc vật cản (True) hay không.
+    deadline: mốc perf_counter() tối đa; vượt quá sẽ ném SearchTimeout.
     """
     if h is None:
-        h = distances_to_goal(map_data, goal)
+        h = distances_to_goal(
+            map_data,
+            goal,
+            diagonal=diagonal,
+            allow_corner_cutting=allow_corner_cutting,
+        )
 
     if start not in h:
         return None
@@ -85,6 +108,7 @@ def find_path(map_data, start, goal, constraints=(), h=None, other_paths=()):
     ]
     best = {(start, 0): (0.0, 0)}  # trạng thái -> (g, số va chạm) tốt nhất
     parent = {}
+    pops = 0
 
     while open_heap:
         _, conflicts, _, _, g, time, cell, came_from = heapq.heappop(open_heap)
@@ -93,6 +117,14 @@ def find_path(map_data, start, goal, constraints=(), h=None, other_paths=()):
         if state in parent:
             continue
         parent[state] = came_from
+
+        pops += 1
+        if (
+            deadline is not None
+            and (pops == 1 or pops % 1024 == 0)
+            and _time.perf_counter() > deadline
+        ):
+            raise SearchTimeout()
 
         if cell == goal and time > last_goal_ban:
             return _build_path(parent, state)
@@ -104,12 +136,20 @@ def find_path(map_data, start, goal, constraints=(), h=None, other_paths=()):
         x, y = cell
 
         for dx, dy, cost in ACTIONS:
+            if not diagonal and dx and dy:
+                continue
             nxt = (x + dx, y + dy)
             next_state = (nxt, next_time)
 
             # h chứa đúng những ô đi được và tới được đích.
             if nxt not in h or next_state in banned_cells:
                 continue
+            if not allow_corner_cutting and dx and dy:
+                if not (
+                    map_data.is_walkable(x + dx, y)
+                    and map_data.is_walkable(x, y + dy)
+                ):
+                    continue
             if (cell, nxt, next_time) in banned_moves:
                 continue
 

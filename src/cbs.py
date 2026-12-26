@@ -96,7 +96,15 @@ def make_constraint(conflict, agent_id):
     return Constraint(agent_id, conflict.v, conflict.u, conflict.time)
 
 
-def cbs(map_data, starts, goals, time_limit=None, avoid_conflicts=True):
+def cbs(
+    map_data,
+    starts,
+    goals,
+    time_limit=None,
+    avoid_conflicts=True,
+    diagonal=True,
+    allow_corner_cutting=True,
+):
     """Chạy CBS và trả về CBSResult.
 
     time_limit: số giây tối đa, None là không giới hạn. Nếu bài toán vô nghiệm,
@@ -128,7 +136,15 @@ def cbs(map_data, starts, goals, time_limit=None, avoid_conflicts=True):
     ):
         return finish("NO_SOLUTION")
 
-    h = {agent: distances_to_goal(map_data, goals[agent]) for agent in goals}
+    h = {
+        agent: distances_to_goal(
+            map_data,
+            goals[agent],
+            diagonal=diagonal,
+            allow_corner_cutting=allow_corner_cutting,
+        )
+        for agent in goals
+    }
 
     def replan(agent, constraints, solution):
         """Tìm đường cho agent; solution chứa đường của các robot khác."""
@@ -138,7 +154,14 @@ def cbs(map_data, starts, goals, time_limit=None, avoid_conflicts=True):
             path for other, path in solution.items() if other != agent
         ] if avoid_conflicts else []
         path = find_path(
-            map_data, starts[agent], goals[agent], own, h[agent], others
+            map_data,
+            starts[agent],
+            goals[agent],
+            own,
+            h[agent],
+            others,
+            diagonal=diagonal,
+            allow_corner_cutting=allow_corner_cutting,
         )
         result.low_level_sec += time.perf_counter() - low_level_began
         return path
@@ -197,6 +220,14 @@ def cbs(map_data, starts, goals, time_limit=None, avoid_conflicts=True):
     return finish("NO_SOLUTION")
 
 
-def solve_cbs(map_data, starts, goals):
+def solve_cbs(
+    map_data, starts, goals, diagonal=True, allow_corner_cutting=True
+):
     """Giao diện chung của nhóm: trả về {agent: path} hoặc None."""
-    return cbs(map_data, starts, goals).solution
+    return cbs(
+        map_data,
+        starts,
+        goals,
+        diagonal=diagonal,
+        allow_corner_cutting=allow_corner_cutting,
+    ).solution

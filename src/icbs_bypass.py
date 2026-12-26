@@ -1,52 +1,95 @@
-"""Solver-agnostic Bypass primitive; integrate after agreeing team APIs."""
-from copy import deepcopy
+"""Bypass (Boyarski et al., 2015): resolve a conflict without splitting.
+
+Instead of branching on a conflict, try to replan one of the two agents so
+that it avoids the conflict with a path of the *same cost*. If that new path
+also reduces the number of conflicts, adopt it inside the current CT node and
+keep going; no child node is created.
+
+Two details matter for correctness:
+
+* The node keeps its own constraints. The constraint of the tried branch is
+  only used to find the new path. Adding it to the node would throw away the
+  solutions in which the *other* agent is the one that avoids the conflict,
+  and the search would no longer be optimal.
+* Accepting any equal-cost path is not enough: the number of conflicts must
+  strictly decrease (``conflict_count_fn``), otherwise bypassing could cycle.
+
+The primitive is solver-agnostic. ``replan(agent_id, candidate_constraints)``
+may return a single path, or a ``{agent: path}`` dict when the agent belongs
+to a meta-agent that is replanned as a group.
+"""
+
 from dataclasses import dataclass
-from typing import Optional, Dict, Any, List
+from typing import Any, Dict, FrozenSet, List, Optional
+
+from src.core import sum_of_costs as _sum_of_costs
+from src.solution_metrics import path_cost as _geometric_path_cost
+
 
 @dataclass
 class BypassResult:
     applied: bool
     solution: Optional[Dict[Any, Any]] = None
-    constraints: Optional[List[Any]] = None
+    constraints: Optional[List[Any]] = None  # constraints of the tried branch (info only)
     new_cost: Optional[float] = None
-    replanned_agent: Optional[int] = None
+    replanned_agent: Optional[Any] = None
+    changed_agents: Optional[FrozenSet[Any]] = None
+
 
 def path_cost(path):
-    # A path with T moves contains T+1 positions.
-    return max(0, len(path) - 1)
+    """Geometric cost of a path: wait 1, straight 1, diagonal sqrt(2)."""
+    return _geometric_path_cost(path)
+
 
 def solution_cost(solution):
-    return sum(path_cost(path) for path in solution.values())
+    return _sum_of_costs(solution)
+
 
 def try_bypass(solution, constraints, conflict, replan, make_constraint,
-               cost_fn=solution_cost):
-    """Try either CBS branch; accept only a conflict-avoiding equal-cost replan.
+               cost_fn=solution_cost, conflict_count_fn=None, tol=1e-9):
+    """Try both CBS branches; accept an equal-cost replan with fewer conflicts.
 
-    replan(agent_id, candidate_constraints) -> path or None
+    replan(agent_id, candidate_constraints) -> path, {agent: path} or None
     make_constraint(conflict, agent_id) -> constraint
-    On success caller must refresh conflicts on the modified node and continue
-    without creating a child CT node.
+    conflict_count_fn(solution, agents) -> number of conflicts that involve
+        any of ``agents``. If it is None only the cost is compared.
+
+    The caller must refresh the conflicts of the node after a success and
+    must not create child nodes for the bypassed conflict.
     """
     old_cost = cost_fn(solution)
+    old_count = None
     for agent_id in (conflict.agent_1, conflict.agent_2):
         new_constraints = list(constraints) + [make_constraint(conflict, agent_id)]
-        new_path = replan(agent_id, new_constraints)
-        if new_path is None:
+        replanned = replan(agent_id, new_constraints)
+        if replanned is None:
             continue
-        new_solution = deepcopy(solution)
-        new_solution[agent_id] = new_path
+        updates = replanned if isinstance(replanned, dict) else {agent_id: replanned}
+        new_solution = dict(solution)
+        new_solution.update(updates)
         new_cost = cost_fn(new_solution)
-        if new_cost == old_cost:
-            return BypassResult(True, new_solution, new_constraints,
-                                 new_cost, agent_id)
+        if abs(new_cost - old_cost) > tol:
+            continue
+        if conflict_count_fn is not None:
+            changed = set(updates)
+            if old_count is None:
+                old_count = conflict_count_fn(solution, changed)
+            if conflict_count_fn(new_solution, changed) >= old_count:
+                continue
+        return BypassResult(True, new_solution, new_constraints, new_cost,
+                            agent_id, frozenset(updates))
     return BypassResult(False)
 
+
 def apply_bypass_to_node(node, conflict, replan, make_constraint,
-                         cost_fn=solution_cost):
+                         cost_fn=solution_cost, conflict_count_fn=None):
+    """Bypass on a node with ``solution``, ``constraints`` and ``cost``.
+
+    Only the paths and the cost change; the node's constraints stay as they are.
+    """
     result = try_bypass(node.solution, node.constraints, conflict,
-                        replan, make_constraint, cost_fn)
+                        replan, make_constraint, cost_fn, conflict_count_fn)
     if result.applied:
         node.solution = result.solution
-        node.constraints = result.constraints
         node.cost = result.new_cost
     return result

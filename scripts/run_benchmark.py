@@ -1,6 +1,9 @@
 
 """Run the complete MAPF benchmark suite."""
 
+import inspect
+from functools import partial
+
 from src.movingai_parser import load_map, load_scenarios
 from src.solver_registry import get_solver, get_all_solvers
 from src.benchmark_runner import run_benchmark, save_results
@@ -18,7 +21,24 @@ from configs.benchmark_config import (
     ALGORITHMS,
     OUTPUT_CSV,
     DIAGONAL_MOVEMENT,
+    ALLOW_CORNER_CUTTING,
 )
+
+
+def with_movement(solver, diagonal, allow_corner_cutting=True):
+    """Pass the benchmark's movement rules to solvers that accept them."""
+    try:
+        parameters = inspect.signature(solver).parameters
+    except (TypeError, ValueError):
+        return solver
+    kwargs = {}
+    if "diagonal" in parameters:
+        kwargs["diagonal"] = diagonal
+    if "allow_corner_cutting" in parameters:
+        kwargs["allow_corner_cutting"] = allow_corner_cutting
+    if kwargs:
+        return partial(solver, **kwargs)
+    return solver
 
 
 def run_suite():
@@ -86,7 +106,11 @@ def run_suite():
 
                 for algorithm_name in ALGORITHMS:
 
-                    solver = get_solver(algorithm_name)
+                    solver = with_movement(
+                        get_solver(algorithm_name),
+                        DIAGONAL_MOVEMENT,
+                        ALLOW_CORNER_CUTTING,
+                    )
 
                     results = run_benchmark(
                         algorithm_name=algorithm_name,

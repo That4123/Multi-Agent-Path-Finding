@@ -24,7 +24,7 @@ This project implements and compares four approaches:
 | TV1 | Prioritized Planning | Sequential path planning using Space-Time A* and a reservation table |
 | TV2 | Conflict-Based Search (CBS) | Optimal conflict resolution using a Conflict Tree |
 | TV3 | Enhanced CBS (ECBS) | Bounded-suboptimal search using OPEN and FOCAL lists |
-| TV4 | ICBS with Bypass | Improved CBS with conflict prioritization and bypassing, together with the benchmarking framework |
+| TV4 | ICBS | Improved CBS with conflict prioritization, bypassing and merge search (MA-CBS), together with the benchmarking framework |
 
 ## 2. Project Structure
 
@@ -52,7 +52,10 @@ mapf_tv4_starter/
 ├── src/
 │   ├── benchmark.py               # Benchmark utilities
 │   ├── benchmark_runner.py        # Benchmark execution pipeline
-│   ├── icbs_bypass.py             # ICBS with Bypass implementation
+│   ├── icbs.py                    # ICBS: prioritization + bypass + merge search
+│   ├── icbs_bypass.py             # Bypass primitive
+│   ├── icbs_common.py             # ICBS helpers built on TV1/TV2
+│   ├── icbs_mdd.py                # MDDs and conflict classification
 │   ├── movingai_parser.py         # Parse MovingAI maps and scenarios
 │   ├── register_solvers.py        # Register available solvers
 │   ├── simple_solver.py           # Prioritized Planning and Space-Time A*
@@ -127,11 +130,44 @@ bundled data and mark the warehouse comparison as unmeasured. `ECBS w=1`
 is not a separate CBS runtime baseline, and a timeout is not proof of
 infeasibility.
 
-### TV4 – ICBS with Bypass
+### TV4 – ICBS (conflict prioritization, bypassing, merge search)
 
-ICBS improves CBS through techniques such as conflict prioritization and bypassing.
+ICBS is an optimal sum-of-costs solver built on CBS. It supports the repository's full movement model (wait 1, straight 1, diagonal √2, corner cutting controlled by `allow_corner_cutting`, default `True`) and adds three techniques that can be switched on and off independently:
 
-The Bypass technique attempts to find an alternative path with the same cost that avoids a selected conflict. This can reduce unnecessary Conflict Tree expansions.
+| Technique | Module | Idea |
+|---|---|---|
+| Conflict prioritization | `src/icbs_mdd.py` | Each agent's MDD (all paths of its current cost) classifies a conflict as **cardinal** (raises the cost of both children), **semi-cardinal** or **non-cardinal**. Cardinal conflicts are split first. |
+| Bypassing | `src/icbs_bypass.py` | For a non-cardinal or semi-cardinal conflict, replan one agent with a path of the **same cost and fewer conflicts** and keep the CT node instead of splitting it. The node's constraints are left unchanged, which keeps the search optimal. |
+| Merge search (MA-CBS) | `src/icbs.py` | Count conflicts between each pair of (meta-)agents along a branch. When the count reaches `B` (`merge_threshold`), merge them into a meta-agent that is planned jointly, and restart (`merge_restart=True`) or replan the node in place. |
+
+Other files: `src/icbs_common.py` (grid graph and helpers reusing TV1's `distances_to_goal` and TV2's `core`, `cbs`, and `constrained_astar.find_path`).
+
+Diagonal moves need a small change to the MDD: two paths have the same cost only if they have the same number of diagonal moves (√2 is irrational), so an MDD node is `(cell, time, diagonals_so_far)`. Layer `t` still means timestep `t`.
+
+Meta-agents are classified as non-cardinal (the MDD classification is defined for single agents), which only affects the order of the search.
+
+```python
+from src.icbs import icbs
+
+result = icbs(map_data, starts, goals,
+              diagonal=True,          # 8-direction moves
+              bypass=True,            # bypassing
+              prioritize=True,        # MDD conflict prioritization
+              merge_threshold=10,     # MA-CBS B; None disables merging
+              merge_restart=True,     # restart after a merge
+              time_limit=60)
+result.status      # "SOLVED", "NO_SOLUTION" or "TIMEOUT"
+result.solution    # {agent: path}
+result.cost, result.expanded, result.bypasses, result.merges, result.cardinal
+```
+
+`icbs(..., bypass=False, prioritize=False, merge_threshold=None)` is plain optimal CBS, which is a useful ablation baseline.
+
+```bash
+python -m scripts.run_demo --algorithm ICBS --agents 10 --no-animate
+python -m scripts.run_demo --algorithm ICBS --agents 10 --no-animate --no-diagonal
+python -m scripts.run_demo --algorithm ICBS --agents 10 --no-animate --merge-threshold 5
+```
 
 TV4 is also responsible for the shared benchmarking and evaluation pipeline.
 
@@ -324,6 +360,8 @@ Benchmark configurations should be kept separate from algorithm implementations 
 ## 11. References
 
 - Sharon, G. et al. (2015). Conflict-Based Search for Optimal Multi-Agent Pathfinding.
+- Boyarski, E. et al. (2015). ICBS: Improved Conflict-Based Search Algorithm for Multi-Agent Pathfinding. IJCAI.
+- Sharon, G. et al. (2012). Meta-agent Conflict-Based Search for Optimal Multi-Agent Path Finding. SoCS.
 - Cohen, L. et al. (2016). Improved Solvers for Bounded-Suboptimal Multi-Agent Path Finding.
 - Stern, R. et al. (2019). Multi-Agent Pathfinding: Definitions, Variants, and Benchmarks.
 - Moving AI Lab: https://movingai.com/benchmarks/

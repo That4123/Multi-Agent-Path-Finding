@@ -87,7 +87,10 @@ def test_ecbs_returns_valid_paths_with_bounded_soc(map_data, starts, goals, diag
 
 
 def test_ecbs_rejects_corner_cutting_and_impossible_swap():
-    assert solve_ecbs(grid(".#", "#."), {0: (0, 0)}, {0: (1, 1)}) is None
+    assert solve_ecbs(grid(".#", "#."), {0: (0, 0)}, {0: (1, 1)}) == {0: [(0, 0), (1, 1)]}
+    assert solve_ecbs(
+        grid(".#", "#."), {0: (0, 0)}, {0: (1, 1)}, allow_corner_cutting=False
+    ) is None
     assert solve_ecbs(grid(".."), {0: (0, 0), 1: (1, 0)}, {0: (1, 0), 1: (0, 0)}) is None
 
 

@@ -1,14 +1,17 @@
 """Enhanced Conflict-Based Search for the repository's MAPF model."""
+from __future__ import annotations
+
 
 from dataclasses import dataclass
 from heapq import heapify, heappop, heappush
-from itertools import combinations, count
-from math import fsum, inf, isfinite, perm
+from itertools import count
+from math import fsum, isfinite, perm
 
+from src.cbs import find_conflicts
+from src.core import position_at as _position_at
+from src.prioritized import independent_lower_bound as _tv1_lower_bound
 from src.simple_solver import MOVES, can_move_diagonal, move_cost
-
-
-_EPSILON = 1e-9
+from src.space_time_astar import EPSILON as _EPSILON, distances_to_goal
 
 
 @dataclass(frozen=True)
@@ -88,69 +91,51 @@ class _FocalQueue:
         raise AssertionError("Nonempty OPEN has no eligible FOCAL entry")
 
 
-def _neighbors(map_data, position, diagonal):
+def _neighbors(map_data, position, diagonal, allow_corner_cutting=True):
     x, y = position
     for dx, dy in MOVES:
         if not diagonal and dx and dy:
             continue
         destination = x + dx, y + dy
-        if map_data.is_walkable(*destination) and can_move_diagonal(
-            map_data, position, destination
+        if map_data.is_walkable(*destination) and (
+            allow_corner_cutting
+            or can_move_diagonal(map_data, position, destination)
         ):
             yield destination, move_cost(position, destination)
 
 
-def _goal_distances(map_data, goal, diagonal):
-    if not map_data.is_walkable(*goal):
-        return {}
-    distances = {goal: 0.0}
-    frontier = [(0.0, goal)]
-    while frontier:
-        cost, position = heappop(frontier)
-        if cost != distances[position]:
-            continue
-        for predecessor, step_cost in _neighbors(map_data, position, diagonal):
-            new_cost = cost + step_cost
-            if new_cost < distances.get(predecessor, inf):
-                distances[predecessor] = new_cost
-                heappush(frontier, (new_cost, predecessor))
-    return distances
-
-
-def _position_at(path, time):
-    return path[min(time, len(path) - 1)]
+def _goal_distances(map_data, goal, diagonal, allow_corner_cutting=True):
+    return distances_to_goal(
+        map_data,
+        goal,
+        diagonal=diagonal,
+        allow_corner_cutting=allow_corner_cutting,
+    )
 
 
 def _scan_conflicts(paths):
-    pairs = list(combinations(paths, 2))
-    conflicting_pairs = set()
-    first_conflict = None
-    for time in range(max((len(path) for path in paths.values()), default=0)):
-        for first, second in pairs:
-            position = _position_at(paths[first], time)
-            if position != _position_at(paths[second], time):
-                continue
-            conflicting_pairs.add((first, second))
-            if first_conflict is None:
-                first_conflict = _Conflict(
-                    _Constraint(first, time, position),
-                    _Constraint(second, time, position),
-                )
-        for first, second in pairs:
-            start = _position_at(paths[first], time)
-            end = _position_at(paths[first], time + 1)
-            if (
-                start == end
-                or end != _position_at(paths[second], time)
-                or start != _position_at(paths[second], time + 1)
-            ):
-                continue
-            conflicting_pairs.add((first, second))
-            if first_conflict is None:
-                first_conflict = _Conflict(
-                    _Constraint(first, time, start, end),
-                    _Constraint(second, time, end, start),
-                )
+    conflicts = find_conflicts(paths)
+    if not conflicts:
+        return None, 0
+    conflicting_pairs = {(c.agent_1, c.agent_2) for c in conflicts}
+    earliest = min(
+        conflicts,
+        key=lambda c: (
+            c.time if c.type == "vertex" else c.time - 1,
+            0 if c.type == "vertex" else 1,
+        ),
+    )
+    if earliest.type == "vertex":
+        first_conflict = _Conflict(
+            _Constraint(earliest.agent_1, earliest.time, earliest.u),
+            _Constraint(earliest.agent_2, earliest.time, earliest.u),
+        )
+    else:
+        departure = earliest.time - 1
+        first_conflict = _Conflict(
+            _Constraint(earliest.agent_1, departure, earliest.u, earliest.v),
+            _Constraint(earliest.agent_2, departure, earliest.v, earliest.u),
+        )
     return first_conflict, len(conflicting_pairs)
 
 
@@ -165,7 +150,7 @@ class _Label:
 
 def _focal_path(
     map_data, start, goal, constraints, other_paths, distances, w, diagonal,
-    horizon, walkable_count,
+    horizon, walkable_count, allow_corner_cutting=True,
 ):
     vertices = set()
     edges = set()
@@ -232,7 +217,9 @@ def _focal_path(
         if label.time >= end_time:
             continue
         time = label.time + 1
-        for destination, step_cost in _neighbors(map_data, label.position, diagonal):
+        for destination, step_cost in _neighbors(
+            map_data, label.position, diagonal, allow_corner_cutting
+        ):
             if (
                 destination not in distances
                 or (destination, time) in vertices
@@ -252,7 +239,10 @@ def _focal_path(
     return None
 
 
-def solve_ecbs(map_data, starts, goals, *, w=1.10, diagonal=True):
+def solve_ecbs(
+    map_data, starts, goals, *, w=1.10, diagonal=True,
+    allow_corner_cutting=True,
+):
     """Return conflict-free paths with SOC bounded by w times the optimum."""
     if set(starts) != set(goals):
         raise ValueError("Starts and goals must have the same agent IDs")
@@ -268,7 +258,8 @@ def solve_ecbs(map_data, starts, goals, *, w=1.10, diagonal=True):
     if any(not map_data.is_walkable(*position) for position in starts.values()):
         return None
     distances = {
-        goal: _goal_distances(map_data, goal, diagonal) for goal in goals.values()
+        goal: _goal_distances(map_data, goal, diagonal, allow_corner_cutting)
+        for goal in goals.values()
     }
     walkable_count = sum(sum(row) for row in map_data.grid)
     agent_count = len(starts)
@@ -282,6 +273,7 @@ def solve_ecbs(map_data, starts, goals, *, w=1.10, diagonal=True):
             [constraint for constraint in constraints if constraint.agent == agent],
             [path for other, path in paths.items() if other != agent],
             distances[goal], w, diagonal, horizon, walkable_count,
+            allow_corner_cutting=allow_corner_cutting,
         )
 
     frontier = _FocalQueue(w)
@@ -325,15 +317,14 @@ def solve_ecbs(map_data, starts, goals, *, w=1.10, diagonal=True):
     return None
 
 
-def independent_lower_bound(map_data, starts, goals, *, diagonal=True):
+def independent_lower_bound(
+    map_data, starts, goals, *, diagonal=True, allow_corner_cutting=True
+):
     """Sum the independent shortest-path costs, ignoring agent conflicts."""
-    if set(starts) != set(goals):
-        raise ValueError("Starts and goals must have the same agent IDs")
-    costs = []
-    for agent, start in starts.items():
-        distances = _goal_distances(map_data, tuple(goals[agent]), diagonal)
-        cost = distances.get(tuple(start))
-        if cost is None:
-            return None
-        costs.append(cost)
-    return fsum(costs)
+    return _tv1_lower_bound(
+        map_data,
+        starts,
+        goals,
+        diagonal=diagonal,
+        allow_corner_cutting=allow_corner_cutting,
+    )

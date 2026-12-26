@@ -16,7 +16,10 @@ from src.space_time_astar import (
 )
 
 
-def prioritized_planning(map_data, starts, goals, order=None):
+def prioritized_planning(
+    map_data, starts, goals, order=None, diagonal=True,
+    allow_corner_cutting=True,
+):
     """Plan all robots one by one.
 
     starts, goals: {agent_id: (x, y)}.
@@ -38,7 +41,12 @@ def prioritized_planning(map_data, starts, goals, order=None):
 
     for agent in order:
         path = space_time_astar(
-            map_data, starts[agent], goals[agent], reservations
+            map_data,
+            starts[agent],
+            goals[agent],
+            reservations,
+            diagonal=diagonal,
+            allow_corner_cutting=allow_corner_cutting,
         )
         if path is None:
             return None
@@ -48,7 +56,9 @@ def prioritized_planning(map_data, starts, goals, order=None):
     return {agent: paths[agent] for agent in starts}
 
 
-def independent_lower_bound(map_data, starts, goals):
+def independent_lower_bound(
+    map_data, starts, goals, diagonal=True, allow_corner_cutting=True
+):
     """Total cost if every robot ignores the others and takes its cheapest path.
 
     No valid solution can have a smaller sum of costs. Returns None if some
@@ -59,7 +69,12 @@ def independent_lower_bound(map_data, starts, goals):
 
     total = 0.0
     for agent, start in starts.items():
-        distance = distances_to_goal(map_data, goals[agent]).get(tuple(start))
+        distance = distances_to_goal(
+            map_data,
+            goals[agent],
+            diagonal=diagonal,
+            allow_corner_cutting=allow_corner_cutting,
+        ).get(tuple(start))
         if distance is None:
             return None
         total += distance

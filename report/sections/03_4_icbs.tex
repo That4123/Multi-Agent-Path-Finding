@@ -1,2 +1,43 @@
 \subsection{Improved CBS with Bypass – ICBS}
 \label{subsec:icbs}
+
+ICBS keeps the two-level structure of CBS and the same optimality guarantee,
+but reduces the size of the Constraint Tree (CT) with three techniques.
+The implementation lives in \texttt{src/icbs.py} and supports the
+repository-wide movement model: wait and straight moves cost $1$, diagonal
+moves cost $\sqrt{2}$, and corner cutting is controlled by
+\texttt{allow\_corner\_cutting} (default \texttt{True}).
+
+\paragraph{Conflict prioritization.}
+For an agent with path cost $C$, the MDD is the set of \emph{all} paths of cost
+exactly $C$ that obey the agent's constraints, stored layer by layer. A
+conflict is \emph{cardinal} if both agents' MDDs contain only the conflicting
+vertex (or edge) at that time, so resolving it raises the cost of both CT
+children. It is \emph{semi-cardinal} if only one MDD is forced, and
+\emph{non-cardinal} otherwise. ICBS always splits a cardinal conflict first.
+Because $\sqrt{2}$ is irrational, two paths have the same cost only if they have
+the same number of diagonal moves; an MDD node is therefore the triple
+(cell, time, diagonal moves so far), and layer $t$ still means timestep $t$.
+
+\paragraph{Bypassing.}
+For a conflict that is not cardinal, ICBS replans one of the two agents with the
+new constraint. If the new path has the same cost \emph{and} the whole node has
+strictly fewer conflicts, the path replaces the old one inside the same CT node
+and no child is created. The node's constraint set is not changed: the
+constraint is used only to find the path, otherwise solutions in which the
+other agent avoids the conflict would be lost. The strict decrease in the number
+of conflicts guarantees termination.
+
+\paragraph{Merge search (MA-CBS).}
+Along each branch of the CT, ICBS counts how many conflicts have been resolved
+between every pair of (meta-)agents. When a pair reaches the threshold $B$ the
+two meta-agents are merged and planned jointly by an inner ICBS run; the search
+then restarts from a new root with the coarser partition (or, optionally,
+replans the merged node in place). Conflicts that involve a meta-agent are
+treated as non-cardinal.
+
+\paragraph{Low level.}
+A space-time A* search with the exact goal-distance heuristic returns an optimal
+path under the agent's vertex and edge constraints. A path ends only after the
+last time at which a constraint blocks the goal cell. Among paths of equal cost
+it prefers the one with the fewest conflicts with the other agents' paths.

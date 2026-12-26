@@ -36,9 +36,12 @@ ALGORITHMS = [
     # "TV1",
     # "TV2",
     # "TV3",
+    # "ECBS",
+    # "ICBS",
 ]
 
 OUTPUT_CSV = "results/benchmark_summary.csv"
 
 TIMEOUT_SEC = 60
 DIAGONAL_MOVEMENT = True
+ALLOW_CORNER_CUTTING = True

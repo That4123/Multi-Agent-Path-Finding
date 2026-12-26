@@ -31,7 +31,9 @@ ACTIONS = [(0, 0, 1.0)] + MOVES  # (0, 0) is the wait action
 EPSILON = 1e-9
 
 
-def distances_to_goal(map_data, goal):
+def distances_to_goal(
+    map_data, goal, diagonal=True, allow_corner_cutting=True
+):
     """Return {cell: cost of the cheapest path to goal}, ignoring other robots.
 
     This is Dijkstra's algorithm starting from the goal. Cells that cannot
@@ -53,9 +55,17 @@ def distances_to_goal(map_data, goal):
             continue  # a cheaper way to this cell was found later
 
         for dx, dy, cost in MOVES:
+            if not diagonal and dx and dy:
+                continue
             cell = (x + dx, y + dy)
             if not map_data.is_walkable(*cell):
                 continue
+            if not allow_corner_cutting and dx and dy:
+                if not (
+                    map_data.is_walkable(x + dx, y)
+                    and map_data.is_walkable(x, y + dy)
+                ):
+                    continue
             new_distance = distance + cost
             if new_distance + EPSILON < distances.get(cell, math.inf):
                 distances[cell] = new_distance
@@ -111,7 +121,13 @@ class ReservationTable:
 
 
 def space_time_astar(
-    map_data, start, goal, reservations=None, distances=None
+    map_data,
+    start,
+    goal,
+    reservations=None,
+    distances=None,
+    diagonal=True,
+    allow_corner_cutting=True,
 ):
     """Find a cheapest path that avoids all reservations.
 
@@ -125,7 +141,12 @@ def space_time_astar(
     if reservations is None:
         reservations = ReservationTable()
     if distances is None:
-        distances = distances_to_goal(map_data, goal)
+        distances = distances_to_goal(
+            map_data,
+            goal,
+            diagonal=diagonal,
+            allow_corner_cutting=allow_corner_cutting,
+        )
 
     if start not in distances or reservations.is_occupied(start, 0):
         return None
@@ -155,11 +176,19 @@ def space_time_astar(
             return _build_path(parents, state)
 
         for dx, dy, cost in ACTIONS:
+            if not diagonal and dx and dy:
+                continue
             nxt = (cell[0] + dx, cell[1] + dy)
 
             # distances only holds walkable cells that can reach the goal.
             if nxt not in distances:
                 continue
+            if not allow_corner_cutting and dx and dy:
+                if not (
+                    map_data.is_walkable(cell[0] + dx, cell[1])
+                    and map_data.is_walkable(cell[0], cell[1] + dy)
+                ):
+                    continue
             if not reservations.is_allowed(cell, nxt, t + 1):
                 continue
 

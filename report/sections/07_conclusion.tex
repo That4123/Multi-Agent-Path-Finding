@@ -2,6 +2,91 @@
 \label{sec:conclusion_and_future_work}
 
 \subsection{Summary of Contributions}
+
+In this project, we studied the theoretical foundations of Multi-Agent Path
+Finding (MAPF) and built a complete, reproducible Python benchmarking and
+visualization platform from scratch. Our main contributions are:
+\begin{enumerate}
+  \item \textbf{Four complete MAPF solvers under a unified model:} We
+        implemented Prioritized Planning (Cooperative A* with exact
+        reverse-Dijkstra heuristics), Conflict-Based Search (CBS), Enhanced
+        CBS (ECBS), and Improved CBS (ICBS with MDD conflict
+        prioritization, bypassing, and MA-CBS merge search), all adhering
+        to identical 8-direction movement rules, $\sqrt{2}$ diagonal costs,
+        and goal-parking semantics.
+  \item \textbf{Modular benchmarking and validation framework:} We
+        developed an auto-discovering MovingAI dataset loader, a solver
+        registry, an independent solution validator (verifying obstacles,
+        transitions, start/goal bounds, vertex collisions, and edge swaps),
+        a subprocess-isolated benchmark runner with hard timeout
+        enforcement, and a Matplotlib animation engine for visual
+        verification.
+  \item \textbf{Comprehensive empirical and statistical evaluation:} We
+        evaluated all four solvers across 640 paired trials spanning four
+        MovingAI benchmark topologies (\code{random-32-32-10},
+        \code{room-32-32-4}, \code{maze-32-32-4}, and \code{warehouse}),
+        complemented by an ECBS scaling study up to 90 agents, an ICBS
+        component ablation, and non-parametric significance testing.
+\end{enumerate}
+
 \subsection{Conclusion}
+
+Our empirical findings confirm a sharp, quantifiable trade-off between
+optimality guarantees and scalability in MAPF. Across 160 paired MovingAI
+instances under a 30\,s timeout, every returned solution passed independent
+validation (0 invalid runs). Prioritized Planning achieved the highest
+success rate (97.5\%) and fastest median runtime ($0.254$\,s), but failed
+on 4 dense maze instances due to priority-order deadlocks and produced
+optimality gaps up to 22.15\%. CBS and ICBS guaranteed exact optimal
+solutions on every solved instance, with ICBS reducing high-level CT node
+expansions by up to 61.5\% on bottleneck maps and accelerating 30-agent
+warehouse planning by $3.7\times$ over plain CBS, though both still
+encountered exponential timeouts on dense mazes (40.0\%--42.5\% success).
+Enhanced CBS ($w=1.10$) delivered the best overall balance: it achieved a
+93.1\% success rate across the primary suite, scaled smoothly to 90 agents
+within 27--40\,s, and maintained a mean optimality gap of just $0.103\%$
+(max $1.275\%$), demonstrating that bounded-suboptimal focal search
+captures almost all of the scalability of heuristic planners while
+preserving near-optimal solution quality.
+
 \subsection{Limitations}
+
+Four key limitations bound the scope of our current implementation and
+evaluation:
+\begin{itemize}
+  \item \textbf{Pure-Python execution overhead:} Interpreter overhead and
+        per-trial \code{spawn} subprocess startup ($\approx 0.17$\,s) limit
+        absolute throughput compared to compiled C++ solvers.
+  \item \textbf{Benchmark sample size and timeout:} The primary
+        multi-algorithm comparison used 5 scenarios per setting and a 30\,s
+        timeout rather than all 25 MovingAI scenarios per map.
+  \item \textbf{Static single-order Prioritized Planning:} PP used a fixed
+        agent-index ordering without randomized priority restarts, which
+        amplifies its incompleteness on narrow corridors.
+  \item \textbf{Idealized MAPF assumptions:} All solvers assume synchronous
+        discrete timesteps, unit-size agents, deterministic execution, and
+        static obstacles without kinematic constraints or lifelong task
+        reassignment.
+\end{itemize}
+
 \subsection{Future Work}
+
+Several promising directions can extend this codebase and study:
+\begin{enumerate}
+  \item \textbf{Advanced optimal CBS heuristics:} Incorporate admissible
+        high-level heuristics such as Conflict-Graph (CG), Disjoint
+        Splitting, and WDG heuristics (as in CBSH2-RTC) alongside symmetry
+        reasoning (rectangle, corridor, and target symmetries) to break the
+        exponential barrier on \code{maze-32-32-4} and \code{room-32-32-4}.
+  \item \textbf{Explicit Estimation CBS (EECBS) and LNS:} Implement EECBS
+        \cite{li2021eecbs} using online inadmissible cost-to-go estimates,
+        as well as Large Neighborhood Search (MAPF-LNS2) for anytime
+        scaling to hundreds of agents.
+  \item \textbf{Adaptive Prioritized Planning:} Add randomized priority
+        restarts and Priority-Based Search (PBS) to eliminate fixed-order
+        deadlocks while retaining fast planning times.
+  \item \textbf{Performance engineering and lifelong MAPF:} Port the
+        low-level Space-Time A* and MDD construction routines to Cython or
+        C++/pybind11 extensions, and extend the simulator to lifelong
+        warehouse fulfillment (MAPD) with continuous task arrivals.
+\end{enumerate}

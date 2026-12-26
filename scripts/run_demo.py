@@ -105,7 +105,11 @@ def parse_args():
     )
     parser.add_argument(
         "--output",
-        default=config.OUTPUT_GIF,
+        default=None,
+        help=(
+            "Output animation path. If omitted, auto-generates "
+            "results/<algorithm>_<dataset>_<scen_type>_<scen_id>_<agents>agents.gif"
+        ),
     )
     parser.add_argument("--weight", type=float, help="ECBS weight (default: 1.10)")
     parser.add_argument(
@@ -135,6 +139,22 @@ def _resolve_paths(args):
     )
     label = "{} ({} #{})".format(args.dataset, args.scen_type, args.scen_id)
     return str(map_path), str(scen_path), label
+
+
+def _default_output_path(args, map_path, scen_path, dataset_label):
+    if args.output is not None:
+        return args.output
+    from pathlib import Path
+    out_dir = Path(config.OUTPUT_GIF).parent
+    algo_part = args.algorithm.lower()
+    if args.algorithm == "ECBS":
+        weight = 1.10 if args.weight is None else args.weight
+        algo_part = "{}_w{:.2f}".format(algo_part, weight)
+    if dataset_label:
+        scen_part = "{}_{}_{}".format(args.dataset, args.scen_type, args.scen_id)
+    else:
+        scen_part = "{}_{}".format(Path(map_path).stem, Path(scen_path).stem)
+    return str(out_dir / "{}_{}_{}agents.gif".format(algo_part, scen_part, args.agents))
 
 
 def main():
@@ -232,14 +252,34 @@ def main():
     print("SOC: {:.3f}".format(soc))
 
     if args.animate:
+        algo_label = args.algorithm
+        if args.algorithm == "ECBS":
+            weight = 1.10 if args.weight is None else args.weight
+            algo_label = "ECBS (w={:.2f})".format(weight)
+
+        movement_label = "8-dir" if args.diagonal else "4-dir"
+        if dataset_label:
+            subtitle = "Map: {} | Scenario: {} #{} | Agents: {} | {}".format(
+                args.dataset, args.scen_type, args.scen_id, args.agents, movement_label
+            )
+        else:
+            from pathlib import Path
+            subtitle = "Map: {} | Scenario: {} | Agents: {} | {}".format(
+                Path(map_path).name, Path(scen_path).name, args.agents, movement_label
+            )
+
+        output_path = _default_output_path(args, map_path, scen_path, dataset_label)
+        print("Saving animation to:", output_path)
+
         animate_solution(
             map_data,
             paths,
             interval=config.ANIMATION_INTERVAL,
             frames_per_step=config.FRAMES_PER_STEP,
-            save_path=args.output,
-            algorithm_name=args.algorithm,
+            save_path=output_path,
+            algorithm_name=algo_label,
             total_cost=soc,
+            subtitle=subtitle,
         )
 
 

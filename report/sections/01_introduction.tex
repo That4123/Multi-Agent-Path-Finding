@@ -147,12 +147,13 @@ The main contributions of the group are:
   \item collision tests that check the paths of every algorithm independently
         of the algorithm's own code;
   \item an experimental comparison of the four algorithms across four MovingAI
-        maps (160 paired instances, 640 trials), showing that ECBS ($w=1.10$)
-        achieves the best overall trade-off (93.1\% success rate within a
-        0.103\% mean optimality gap), while ICBS cuts optimal CBS tree
-        expansions by up to 61.5\% on bottleneck maps and Prioritized Planning
-        delivers sub-second planning (97.5\% success) at the cost of
-        incompleteness and up to 22.15\% suboptimality.
+        maps (160 paired instances, 640 trials). ECBS ($w=1.10$) achieves the
+        best overall trade-off: it solves 93.1\% of the instances, and its mean
+        optimality gap is 0.103\% on the 129 instances with a known optimum.
+        ICBS expands up to 61.5\% fewer search nodes than CBS on bottleneck
+        maps. Prioritized Planning has the lowest median time ($0.254$\,s) and
+        solves 97.5\% of the instances, but it is incomplete and costs up to
+        22.15\% more than the optimum.
 \end{itemize}
 
 Appendix~\ref{sec:team_contributions} lists the work of each member.

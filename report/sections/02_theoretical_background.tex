@@ -215,53 +215,95 @@ Three multi-agent interactions are explicitly \emph{permitted} under our rules
         same $2\times 2$ block (e.g., $(0,0)\to(1,1)$ and $(1,0)\to(0,1)$) do
         not share an endpoint or swap cells, so their moves are allowed.
 \end{itemize}
-Figure~\ref{fig:conflicts_allowed} illustrates both forbidden conflicts and
-the permitted interactions.
+Figure~\ref{fig:conflicts_allowed} shows these cases. Each column compares a
+forbidden case with a similar case that is allowed.
 
 \begin{figure}[H]
 \centering
-\begin{subfigure}[b]{0.30\textwidth}
+\tikzset{
+  one/.style={circle,draw,fill=blue!15,inner sep=1.5pt},
+  two/.style={circle,draw,fill=orange!25,inner sep=1.5pt},
+  bad/.style={-{Stealth},thick,red!80!black},
+  good/.style={-{Stealth},thick,teal!80!black},
+  diag/.style={dashed}}
+% Cell (x,y) of the text has its centre at (x+0.5,1.5-y).
+\begin{subfigure}[t]{0.32\textwidth}
 \centering
-\begin{tikzpicture}[scale=1.0]
+\begin{tikzpicture}[scale=1.15]
+  \fill[red!15] (1,1) rectangle (2,2);
   \draw[gray] (0,0) grid (3,2);
-  \node[circle,draw,fill=blue!15,inner sep=1.5pt] (a1) at (0.5,1.5) {$a_1$};
-  \node[circle,draw,fill=orange!25,inner sep=1.5pt] (a2) at (2.5,1.5) {$a_2$};
-  \node[draw=red!80!black,thick,dashed,circle,minimum size=0.6cm] (v) at (1.5,1.5) {};
-  \draw[-{Stealth},thick,red!80!black] (a1) -- (v);
-  \draw[-{Stealth},thick,red!80!black] (a2) -- (v);
+  \node[one] (a1) at (0.5,1.5) {$a_1$};
+  \node[two] (a2) at (2.5,0.5) {$a_2$};
+  \draw[bad] (a1) -- (1.4,1.5);
+  \draw[bad,diag] (a2) -- (1.6,1.4);
 \end{tikzpicture}
-\caption{Vertex conflict (forbidden)}
-\end{subfigure}
-\hfill
-\begin{subfigure}[b]{0.30\textwidth}
+\caption{Forbidden: vertex conflict}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}
 \centering
-\begin{tikzpicture}[scale=1.0]
+\begin{tikzpicture}[scale=1.15]
   \draw[gray] (0,0) grid (2,2);
-  \node[circle,draw,fill=blue!15,inner sep=1.5pt] (a1) at (0.5,1.0) {$a_1$};
-  \node[circle,draw,fill=orange!25,inner sep=1.5pt] (a2) at (1.5,1.0) {$a_2$};
-  \draw[-{Stealth},thick,red!80!black,bend left=22] (a1) to (a2);
-  \draw[-{Stealth},thick,red!80!black,bend left=22] (a2) to (a1);
+  \node[one] (a1) at (0.5,1.5) {$a_1$};
+  \node[two] (a2) at (1.5,1.5) {$a_2$};
+  \draw[bad] (a1) to[bend left=28] (a2);
+  \draw[bad] (a2) to[bend left=28] (a1);
 \end{tikzpicture}
-\caption{Swapping conflict (forbidden)}
-\end{subfigure}
-\hfill
-\begin{subfigure}[b]{0.34\textwidth}
+\caption{Forbidden: straight swap}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}
 \centering
-\begin{tikzpicture}[scale=1.0]
-  \draw[gray] (0,0) grid (3,2);
-  \node[circle,draw,fill=blue!15,inner sep=1.5pt] (a1) at (0.5,1.5) {$a_1$};
-  \node[circle,draw,fill=orange!25,inner sep=1.5pt] (a2) at (1.5,1.5) {$a_2$};
-  \draw[-{Stealth},thick,teal!80!black] (a1) -- (a2);
-  \draw[-{Stealth},thick,teal!80!black] (a2) -- (2.5,1.5);
-  \node[circle,draw,fill=blue!15,inner sep=1.5pt] (b1) at (0.5,0.5) {$a_3$};
-  \node[circle,draw,fill=orange!25,inner sep=1.5pt] (b2) at (1.5,0.5) {$a_4$};
-  \draw[-{Stealth},thick,dashed,teal!80!black] (b1) -- (1.4,1.1);
-  \draw[-{Stealth},thick,dashed,teal!80!black] (b2) -- (0.6,1.1);
+\begin{tikzpicture}[scale=1.15]
+  \draw[gray] (0,0) grid (2,2);
+  \node[one] (a1) at (0.5,1.5) {$a_1$};
+  \node[two] (a2) at (1.5,0.5) {$a_2$};
+  \draw[bad,diag] (a1) to[bend left=22] (a2);
+  \draw[bad,diag] (a2) to[bend left=22] (a1);
 \end{tikzpicture}
-\caption{Following \& crossing (allowed)}
+\caption{Forbidden: diagonal swap}
 \end{subfigure}
-\caption{Forbidden MAPF conflicts (red) versus allowed multi-agent transitions
-(green): following into a vacated cell and crossing diagonal moves.}
+
+\medskip
+\begin{subfigure}[t]{0.32\textwidth}
+\centering
+\begin{tikzpicture}[scale=1.15]
+  \draw[gray] (0,0) grid (3,2);
+  \node[one] (a1) at (0.5,1.5) {$a_1$};
+  \node[two] (a2) at (1.5,1.5) {$a_2$};
+  \draw[good] (a1) -- (a2);
+  \draw[good,diag] (a2) -- (2.5,0.5);
+\end{tikzpicture}
+\caption{Allowed: following}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}
+\centering
+\begin{tikzpicture}[scale=1.15]
+  \draw[gray] (0,0) grid (2,2);
+  \node[one] (a1) at (0.5,1.5) {$a_1$};
+  \node[two] (a2) at (1.5,1.5) {$a_2$};
+  \node[one] (a3) at (1.5,0.5) {$a_3$};
+  \node[two] (a4) at (0.5,0.5) {$a_4$};
+  \draw[good] (a1) -- (a2);
+  \draw[good] (a2) -- (a3);
+  \draw[good] (a3) -- (a4);
+  \draw[good] (a4) -- (a1);
+\end{tikzpicture}
+\caption{Allowed: cycle rotation}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}
+\centering
+\begin{tikzpicture}[scale=1.15]
+  \draw[gray] (0,0) grid (2,2);
+  \node[one] (a1) at (0.5,1.5) {$a_1$};
+  \node[two] (a2) at (1.5,1.5) {$a_2$};
+  \draw[good,diag] (a1) -- (1.5,0.5);
+  \draw[good,diag] (a2) -- (0.5,0.5);
+\end{tikzpicture}
+\caption{Allowed: crossing diagonals}
+\end{subfigure}
+\caption{Forbidden conflicts (top, red) and allowed moves (bottom, green). All
+agents in a panel move in the same timestep. Solid arrows are straight moves,
+dashed arrows are diagonal moves. In (a), both agents enter the shaded cell. In
+(d), $a_1$ enters the cell that $a_2$ leaves.}
 \label{fig:conflicts_allowed}
 \end{figure}
 
@@ -273,11 +315,12 @@ $v$ between $t-1$ and $t$.
 \subsection{Cost Functions: SOC and Makespan}
 \label{subsec:costs}
 
-Every action takes one timestep, but straight/wait actions and diagonal actions
-carry different geometric costs \cite{stern2019mapf,sharon2015cbs}. For a
-single transition from $u=(x_u,y_u)$ to $v=(x_v,y_v)$, the step cost is
+Every action takes one timestep, but not every action has the same cost. As usual
+on grids with 8 directions, a straight move costs $1$ and a diagonal move costs
+$\sqrt{2}$ \cite{stern2019mapf}. A wait also costs $1$. For a single transition
+from $u=(x_u,y_u)$ to $v=(x_v,y_v)$, the step cost is
 \[
-  w(u,v)=
+  c(u,v)=
   \begin{cases}
     1, & \text{if } u=v \text{ (wait) or } |x_u-x_v|+|y_u-y_v|=1 \text{ (cardinal)},\\
     \sqrt{2}, & \text{if } |x_u-x_v|=1 \text{ and } |y_u-y_v|=1 \text{ (diagonal)}.
@@ -286,7 +329,7 @@ single transition from $u=(x_u,y_u)$ to $v=(x_v,y_v)$, the step cost is
 The cost of a path $p_i=(p_i(0),\dots,p_i(T_i))$ is the sum of its step costs
 up to its final arrival time $T_i$:
 \[
-  c(p_i)=\sum_{t=0}^{T_i-1} w\bigl(p_i(t),p_i(t+1)\bigr).
+  c(p_i)=\sum_{t=0}^{T_i-1} c\bigl(p_i(t),p_i(t+1)\bigr).
 \]
 Waiting on $g_i$ after $T_i$ incurs zero cost, whereas waiting on $g_i$
 \emph{before} leaving and returning later counts as $1$ per timestep.
@@ -294,8 +337,10 @@ Waiting on $g_i$ after $T_i$ incurs zero cost, whereas waiting on $g_i$
 Two global objectives are standard in MAPF:
 \begin{itemize}
   \item \textbf{Sum of Costs (SOC):} $\mathrm{SOC}(P)=\sum_{i=1}^{k} c(p_i)$,
-        measuring total travel energy/distance across all agents. This is the
-        primary objective minimized by our solvers.
+        the total cost of all paths, including waits. This is the objective
+        used in this report. CBS and ICBS minimize it, ECBS stays within a
+        chosen factor of the minimum, and Prioritized Planning gives no
+        guarantee.
   \item \textbf{Makespan:} $\mathrm{Makespan}(P)=\max_{i=1,\dots,k} T_i$,
         measuring the total elapsed time until the last agent finishes.
 \end{itemize}
@@ -311,7 +356,7 @@ $p_2=((3,0),(2,0),(1,0),(2,0))$, so $T_2=3$ and $c(p_2)=3$. Together, the
 solution has $\mathrm{Makespan}(P)=3$ and
 $\mathrm{SOC}(P)=4+2\sqrt{2}\approx 6.828$.
 
-\subsection{Single-Agent Pathfinding: A*}
+\subsection{Single-Agent Path Finding: A*}
 \label{subsec:astar}
 
 All four MAPF solvers rely on A* \cite{hart1968astar} (or its space-time and
@@ -331,7 +376,7 @@ Two properties of $h$ govern the optimality and efficiency of A*
         $h^*(n)$ is the true minimum cost from $n$ to the goal. An admissible
         heuristic never overestimates and guarantees that the first goal state
         expanded by A* has optimal cost $g(n_{\mathrm{goal}})=h^*(s)$.
-  \item \textbf{Consistency (monotonicity):} $h(u) \le w(u,v) + h(v)$ for every
+  \item \textbf{Consistency (monotonicity):} $h(u) \le c(u,v) + h(v)$ for every
         edge $(u,v)$ and $h(g)=0$. Every consistent heuristic is admissible;
         moreover, $f$-values are non-decreasing along any path, so the first
         time A* pops any state $n$ from OPEN its $g(n)$ is already optimal and

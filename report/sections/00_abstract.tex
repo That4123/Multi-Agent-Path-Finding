@@ -1,29 +1,31 @@
 \begin{abstract}
-Multi-Agent Pathfinding (MAPF) asks how a group of agents can move through a
+Multi-Agent Path Finding (MAPF) asks how a group of agents can move through a
 shared environment at the same time, each to its own goal, without colliding.
 It appears in automated warehouses, robotics, traffic control and video games.
 In general, finding a solution with the smallest total cost is NP-hard, so
 solvers must balance solution quality against running time.
 
-In this assignment, we study and implement four algorithms: Prioritized Planning,
+In this project, we study and implement four algorithms: Prioritized Planning,
 based on Cooperative A*; Conflict-Based Search (CBS), which finds optimal
 solutions; Enhanced CBS (ECBS), whose cost is at most $w$ times the optimum;
 and ICBS with bypass, which avoids some unnecessary branching in CBS. All of
-them follow the same movement rules and minimize the sum of costs.
+them follow the same movement rules and use the same objective, the sum of
+costs.
 
 We evaluate the algorithms on four maps from the public MovingAI benchmark
 (\code{random-32-32-10}, \code{room-32-32-4}, \code{maze-32-32-4}, and
 \code{warehouse}) across 160 paired instances (640 total trials) with a
-30-second timeout, plus an ECBS scaling study up to 90 agents. We compare
-success rate, running time, and solution cost. Across the paired suite,
-Prioritized Planning solves 97.5\% of instances in a median of $0.254$\,s
-but incurs optimality gaps up to 22.15\% and fails on four dense maze
-cases; CBS and ICBS guarantee exact optimality (solving 78.8\% and 80.6\%,
-with ICBS cutting CT node expansions by up to 61.5\% on bottleneck maps);
-and ECBS ($w=1.10$) solves 93.1\% of instances within a mean optimality gap
-of just 0.103\% (max 1.275\%) while scaling to 90 agents. Overall, ICBS is
-best when exact optimality is required at moderate density, ECBS provides
-the strongest balance of near-optimal cost and scalability, and Prioritized
-Planning suits latency-critical settings where occasional suboptimality is
+30-second timeout. A separate ECBS study with a 60-second timeout goes up to 90
+agents. We compare success rate, running time, and solution cost. Prioritized
+Planning solves 97.5\% of the instances with a median time of $0.254$\,s, but it
+fails on four dense maze cases and costs up to 22.15\% more than the optimum.
+CBS and ICBS return optimal solutions, but solve only 78.8\% and 80.6\% of the
+instances in time; on bottleneck maps, ICBS expands up to 61.5\% fewer search
+nodes than CBS. ECBS ($w=1.10$) solves 93.1\% of the instances, and up to 90
+agents in the separate study. On the 129 instances with a known optimum, its
+mean optimality gap is only 0.103\% (max 1.275\%). Overall, ICBS is best when
+exact optimality is required at moderate density, ECBS provides the strongest
+balance of near-optimal cost and scalability, and Prioritized Planning suits
+latency-critical settings where occasional failures and higher costs are
 acceptable.
 \end{abstract}

@@ -10,21 +10,21 @@ path in space-time while treating all higher-priority agents as moving
 obstacles recorded in a shared \emph{Reservation Table}. Once an agent's path
 is found, it is committed to the table and never revised.
 
-Silver~\cite{silver2005cooperative} introduced a progression of cooperative
-planners:
+Silver~\cite{silver2005cooperative} starts from an existing method, LRA*, and
+develops three cooperative planners, each building on the previous one:
 \begin{itemize}
-  \item \textbf{LRA* (Local Repair A*):} Plans each agent independently and
-        replans locally upon imminent collision; prone to livelock in tight
-        corridors.
+  \item \textbf{LRA* (Local Repair A*), the existing method:} Plans each agent
+        independently and recomputes the rest of its route when a collision is
+        about to happen; agents can get stuck in cycles in crowded areas.
   \item \textbf{CA* (Cooperative A*):} Plans sequentially in space-time against
         a shared Reservation Table using a simple geometric heuristic (e.g.,
         Manhattan/octile distance).
   \item \textbf{HCA* (Hierarchical Cooperative A*):} Replaces the geometric
         heuristic with exact reverse-resumable 2D distances to the goal,
         avoiding dead-end exploration.
-  \item \textbf{WHCA* (Windowed HCA*):} Restricts space-time reservations to a
-        sliding horizon of $w$ timesteps to bound search effort in real-time
-        games, at the cost of no global completion guarantee.
+  \item \textbf{WHCA* (Windowed HCA*):} Limits the cooperative search to a
+        fixed number of timesteps and repeats it while the agents move, which
+        bounds the search effort in real-time games.
 \end{itemize}
 Our implementation in \code{src/prioritized.py} is \textbf{CA* equipped with
 the exact true-distance heuristic of HCA*} (\code{distances\_to\_goal} via
@@ -113,11 +113,12 @@ under \textbf{both} possible priority orders:
         at $t=1$. Since $(3,0)$ is $a_2$'s start cell, $a_2$ must leave $(3,0)$
         by $t=1$, which forces it to move to $(2,0)$—triggering a swapping
         conflict with $a_1$. Hence $a_2$ has no valid path and PP fails.
-  \item \textbf{Order $(a_2, a_1)$:} Symmetrically, $a_2$ takes
-        $p_2=((3,0),(2,0))$ and parks on $(2,0)$ at $t=1$, blocking $a_1$'s
-        start cell with the same swapping conflict. Again PP fails, even though
-        Example~\ref{ex:swap} admits an optimal solution of cost
-        $4+2\sqrt{2}\approx 6.83$.
+  \item \textbf{Order $(a_2, a_1)$:} Agent $a_2$ plans first, takes the direct
+        path $p_2=((3,0),(2,0))$ and parks permanently on $(2,0)$ at $t=1$.
+        Now $a_1$ can step aside to $(1,0)$ or $(1,1)$, but its goal $(3,0)$
+        can only be entered from $(2,0)$, where $a_2$ stays forever. Again PP
+        fails, even though Example~\ref{ex:swap} admits an optimal solution of
+        cost $4+2\sqrt{2}\approx 6.83$.
 \end{itemize}
 Even when PP succeeds, a fixed priority order can force lower-priority agents
 into arbitrarily long detours, yielding unbounded suboptimality (up to 22.15\%
@@ -140,18 +141,49 @@ polynomial in both $k$ and $|V|$.
 
 \subsubsection{Design Choices and Small Ablation}
 
-Two design choices govern PP's practical performance \cite{silver2005cooperative}:
-(i) using the exact reverse-Dijkstra heuristic (\code{distances\_to\_goal})
-rather than octile distance, which prevents dead-end search expansions in mazes
-and rooms at a negligible $O(|V|\log|V|)$ setup cost; and (ii) the agent priority ordering. Table~\ref{tab:pp_order_ablation} compares
-three deterministic orderings across all 40 instances per map on all four
-MovingAI maps: input order (default), longest shortest-path first, and shortest
-shortest-path first.
+Two design choices govern PP's practical performance
+\cite{silver2005cooperative}: the heuristic and the order of the agents. We test
+both on the same 160 instances, 40 per map.
 
-\begin{table}[H]
+\paragraph{Heuristic.}
+We use the exact reverse-Dijkstra distances (\code{distances\_to\_goal}) instead
+of octile distance. They avoid dead ends, but need one run of Dijkstra's
+algorithm per agent. This setup is not free: without the process startup, it
+takes 26\% of PP's running time on \code{maze-32-32-4}, 49\% on
+\code{warehouse}, 79\% on \code{room-32-32-4} and 89\% on
+\code{random-32-32-10}. It pays off where walls make octile distance misleading.
+On \code{maze-32-32-4}, PP needs $3.29$\,s for all 40 instances, compared with
+$14.77$\,s with octile distance. On \code{room-32-32-4} and \code{warehouse},
+both heuristics take about the same time (within 10\%). On the open map
+\code{random-32-32-10}, the exact distances are slower ($1.21$\,s compared with
+$0.19$\,s). Both heuristics solve the same number of instances on every map.
+
+\paragraph{Order of the agents.}
+Table~\ref{tab:pp_order_ablation} compares three deterministic orderings: input
+order (default), longest shortest-path first, and shortest shortest-path first.
+
+Silver~\cite{silver2005cooperative} points out that this kind of planner is
+sensitive to the order of the agents. Our results confirm this, and no single
+order is best on every map:
+\begin{itemize}
+  \item On \code{maze-32-32-4}, \textbf{longest-first} solves all 40 instances,
+        while the input order fails on 4 and shortest-first on 9. In all 4
+        failures of the input order, the search fails only because earlier
+        agents are parked on their goals and block the way. Planning the long
+        trips first avoids this on our instances. Longest-first is also the
+        cheapest order here: on the 31 instances that all three orders solve,
+        its mean SOC is $500.02$, compared with $507.58$ for shortest-first and
+        $511.02$ for the input order.
+  \item On the other three maps, every order solves all instances, and
+        \textbf{shortest-first} has the lowest mean SOC.
+\end{itemize}
+
+\begin{table}[htbp]
 \centering
 \caption{Ablation of agent priority ordering in Prioritized Planning across 40
-instances per map (20 \code{even} + 20 \code{random}).}
+instances per map (20 \code{even} + 20 \code{random}). The mean SOC covers only the
+solved instances, so the values for \code{maze-32-32-4} are not directly
+comparable.}
 \label{tab:pp_order_ablation}
 \tablefont
 \setlength{\tabcolsep}{5pt}
@@ -182,12 +214,3 @@ instances per map (20 \code{even} + 20 \code{random}).}
 \bottomrule
 \end{tabular}
 \end{table}
-
-Ordering reveals a clear trade-off matching Silver~\cite{silver2005cooperative}:
-\textbf{longest-first} eliminates all 4 deadlocks on \code{maze-32-32-4}
-(lifting success from 90.0\% to 100.0\%) because long-trip agents traverse
-narrow corridors before short-trip agents park on goals that block them.
-Conversely, \textbf{shortest-first} causes 9 maze failures (77.5\% success),
-yet achieves the lowest average SOC on \code{room-32-32-4},
-\code{random-32-32-10}, and \code{warehouse} where open space prevents
-deadlocks.

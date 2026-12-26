@@ -29,41 +29,67 @@ This project implements and compares four approaches:
 ## 2. Project Structure
 
 ```text
-mapf_tv4_starter/
+MAPF/
 │
-├── configs/                       # Configuration files
+├── configs/
+│   ├── benchmark_config.py        # Multi-map MovingAI benchmark settings (even/random agent lists)
+│   └── demo_config.py             # Default MovingAI dataset/scenario settings for run_demo
 │
 ├── data/
-│   ├── custom/                    # Custom maps and scenarios
+│   ├── custom/                    # Legacy custom maps and scenarios
 │   │   ├── tiny.map
-│   │   ├── tiny.scen
-│   │   └── random-32-32-10.map
+│   │   └── tiny.scen
 │   │
-│   └── movingAI/                  # MovingAI benchmark datasets
+│   └── movingAI/                  # MovingAI benchmark datasets (25 even + 25 random each)
+│       ├── maze-32-32-4/
+│       │   ├── maze-32-32-4.map
+│       │   ├── scen-even/
+│       │   └── scen-random/
+│       ├── random-32-32-10/
+│       │   ├── random-32-32-10.map
+│       │   ├── scen-even/
+│       │   └── scen-random/
+│       ├── room-32-32-4/
+│       │   ├── room-32-32-4.map
+│       │   ├── scen-even/
+│       │   └── scen-random/
+│       └── warehouse/
+│           ├── warehouse-10-20-10-2-1.map
+│           ├── scen-even/
+│           └── scen-random/
 │
-├── results/                       # Benchmark outputs and visualizations
+├── results/                       # Benchmark CSV outputs and demo GIFs
 │
 ├── scripts/
-│   ├── analyze_results.py         # Analyze benchmark results
-│   ├── generate_scenarios.py      # Generate MAPF scenarios
-│   ├── run_benchmark.py           # Run algorithm benchmarks
-│   └── run_demo.py                # Run a MAPF demonstration
+│   ├── analyze_results.py         # Aggregate benchmark CSVs & print side-by-side comparison tables
+│   ├── generate_scenarios.py      # Generate synthetic MAPF scenarios
+│   ├── measure_cbs.py             # Resumable CBS scaling study
+│   ├── run_benchmark.py           # Multi-map, even/random benchmark runner
+│   ├── run_demo.py                # Single-scenario solver demo & animation
+│   └── run_ecbs_study.py          # Paired ECBS weight study
 │
 ├── src/
 │   ├── benchmark.py               # Benchmark utilities
-│   ├── benchmark_runner.py        # Benchmark execution pipeline
-│   ├── icbs.py                    # ICBS: prioritization + bypass + merge search
-│   ├── icbs_bypass.py             # Bypass primitive
-│   ├── icbs_common.py             # ICBS helpers built on TV1/TV2
+│   ├── benchmark_runner.py        # Benchmark execution pipeline & CSV export
+│   ├── cbs.py                     # TV2: Conflict-Based Search (CBS)
+│   ├── constrained_astar.py       # Low-level constrained A* for CBS/ICBS
+│   ├── core.py                    # Shared MAPF data structures & cost helpers
+│   ├── ecbs.py                    # TV3: Enhanced CBS (ECBS)
+│   ├── icbs.py                    # TV4: ICBS (prioritization + bypass + merge search)
+│   ├── icbs_bypass.py             # ICBS bypassing primitive
+│   ├── icbs_common.py             # ICBS shared grid/graph helpers
 │   ├── icbs_mdd.py                # MDDs and conflict classification
-│   ├── movingai_parser.py         # Parse MovingAI maps and scenarios
-│   ├── register_solvers.py        # Register available solvers
-│   ├── simple_solver.py           # Prioritized Planning and Space-Time A*
-│   ├── simulation.py              # MAPF simulation utilities
-│   ├── solution_metrics.py        # Calculate solution metrics
-│   ├── solution_validator.py      # Validate MAPF solutions
+│   ├── movingai_dataset.py        # Auto-discovery & scenario resolver for data/movingAI/
+│   ├── movingai_parser.py         # Parse MovingAI .map and .scen files
+│   ├── prioritized.py             # TV1: Prioritized Planning
+│   ├── register_solvers.py        # Register all team solvers
+│   ├── simple_solver.py           # Legacy Space-Time A* / prioritized solver
+│   ├── simulation.py              # MAPF animation & GIF export
+│   ├── solution_metrics.py        # SOC, makespan, and optimality gap metrics
+│   ├── solution_validator.py      # Validate MAPF solutions (obstacles, vertex/edge conflicts)
 │   ├── solver_registry.py         # Solver registration and lookup
-│   └── visualizer.py              # Visualize MAPF solutions
+│   ├── space_time_astar.py        # Space-Time A* low-level search
+│   └── visualizer.py              # Static grid/path visualization
 │
 ├── tests/                         # Unit and integration tests
 │
@@ -197,82 +223,156 @@ python3 --version
 
 ## 5. Dataset
 
-The project supports custom maps and MovingAI benchmark datasets.
+The project uses **MovingAI MAPF benchmark datasets** organized under `data/movingAI/` and auto-discovered by `src/movingai_dataset.py`.
+
+### MovingAI Datasets Included
+
+| Dataset Name | Map File | `scen-even` | `scen-random` |
+|---|---|---|---|
+| `maze-32-32-4` | `maze-32-32-4.map` | 25 files (~200 agents/file) | 25 files (~395 agents/file) |
+| `random-32-32-10` | `random-32-32-10.map` | 25 files (~90 agents/file) | 25 files (~461 agents/file) |
+| `room-32-32-4` | `room-32-32-4.map` | 25 files (~130 agents/file) | 25 files (~341 agents/file) |
+| `warehouse` | `warehouse-10-20-10-2-1.map` | 25 files (~450 agents/file) | 25 files (~1000 agents/file) |
 
 ### MovingAI Format
 
-**`.map` files**
+- **`.map` files:** Grid environment with dimensions, obstacles (`@`, `O`, `T`, `W`), and walkable cells (`.`, `G`, `S`).
+- **`.scen` files:** Ordered list of single-agent start-goal pairs. Following the standard MovingAI MAPF protocol, a `k`-agent instance takes the first `k` rows of a `.scen` file.
+  - **`even` scenarios (`scen-even/`):** Start-goal pairs distributed evenly across distance buckets.
+  - **`random` scenarios (`scen-random/`):** Start-goal pairs sampled uniformly at random.
 
-Describe the grid environment, including:
-- Map dimensions.
-- Obstacles.
-- Traversable cells.
+You can list all discovered datasets and their scenario/agent counts at any time:
 
-**`.scen` files**
-
-Contain single-agent start and goal pairs. Each row represents an individual pathfinding scenario.
-
-For MAPF experiments, multiple start-goal pairs can be grouped into one multi-agent instance.
-
-### Custom Dataset
-
-Example files:
-
-```text
-data/custom/
-├── tiny.map
-├── tiny.scen
-└── random-32-32-10.map
+```bash
+.venv/bin/python -m scripts.run_demo --list
 ```
-
-The `tiny` dataset can be used for debugging and testing. Larger maps can be used for performance evaluation.
 
 ## 6. Running the Project
 
-### Run a Demo
+All commands below should be run from the repository root using the virtual environment Python (`.venv/bin/python`, or `python` if `.venv` is activated).
+
+### 6.1 Run a Demo (`scripts.run_demo`)
+
+Default settings are configured in `configs/demo_config.py` (`DATASET`, `SCEN_TYPE`, `SCEN_ID`, `ALGORITHM`, `NUM_AGENTS`). You can switch scenarios directly from the CLI with `--dataset`, `--scen-type` (`even` or `random`), and `--scen-id` (`1..25`).
+
+#### List available MovingAI datasets
 
 ```bash
-python3 -m scripts.run_demo
+.venv/bin/python -m scripts.run_demo --list
 ```
 
-To inspect available arguments:
+#### Example Demo Commands Across MovingAI Datasets & Algorithms
 
+- **Maze (`maze-32-32-4`) — `even` scenario, ICBS:**
 ```bash
-python3 -m scripts.run_demo --help
+.venv/bin/python -m scripts.run_demo --dataset maze-32-32-4 --scen-type even --scen-id 1 --agents 10 --algorithm ICBS --no-animate
 ```
 
-The demo loads a map and scenario, executes a selected solver, validates the solution, and can visualize the resulting paths.
-
-### Run Benchmarks
-
+- **Maze (`maze-32-32-4`) — `random` scenario, CBS:**
 ```bash
-python3 -m scripts.run_benchmark
+.venv/bin/python -m scripts.run_demo --dataset maze-32-32-4 --scen-type random --scen-id 2 --agents 8 --algorithm CBS --no-animate
 ```
 
-Inspect available benchmark options:
-
+- **Warehouse (`warehouse`) — `random` scenario, ECBS (`w=1.10`):**
 ```bash
-python3 -m scripts.run_benchmark --help
+.venv/bin/python -m scripts.run_demo --dataset warehouse --scen-type random --scen-id 3 --agents 20 --algorithm ECBS --no-animate
 ```
 
-The benchmark pipeline is designed to:
-1. Load maps and scenarios.
-2. Generate or select MAPF instances with different agent counts.
-3. Execute the registered algorithms on the same test instances.
-4. Measure runtime and solution quality.
-5. Validate the resulting paths.
-6. Export benchmark results to CSV.
-
-### Analyze Results
-
+- **Warehouse (`warehouse`) — `even` scenario, ECBS with custom weight `w=1.20`:**
 ```bash
-python3 -m scripts.analyze_results
+.venv/bin/python -m scripts.run_demo --dataset warehouse --scen-type even --scen-id 1 --agents 15 --algorithm ECBS --weight 1.20 --no-animate
 ```
 
-Use the script's help option to inspect supported input and output arguments:
+- **Random Grid (`random-32-32-10`) — `even` scenario, Prioritized Planning:**
+```bash
+.venv/bin/python -m scripts.run_demo --dataset random-32-32-10 --scen-type even --scen-id 1 --agents 15 --algorithm PrioritizedPlanning --no-animate
+```
+
+- **Random Grid (`random-32-32-10`) — `random` scenario, ICBS with custom merge threshold:**
+```bash
+.venv/bin/python -m scripts.run_demo --dataset random-32-32-10 --scen-type random --scen-id 5 --agents 10 --algorithm ICBS --merge-threshold 5 --no-animate
+```
+
+- **Room (`room-32-32-4`) — `even` scenario, ICBS (4-neighbor movement):**
+```bash
+.venv/bin/python -m scripts.run_demo --dataset room-32-32-4 --scen-type even --scen-id 1 --agents 8 --algorithm ICBS --no-diagonal --no-animate
+```
+
+- **Room (`room-32-32-4`) — `random` scenario, save animated GIF:**
+```bash
+.venv/bin/python -m scripts.run_demo --dataset room-32-32-4 --scen-type random --scen-id 1 --agents 10 --algorithm PrioritizedPlanning --animate --output results/room_demo.gif
+```
+
+- **Custom `.map` / `.scen` files (explicit override):**
+```bash
+.venv/bin/python -m scripts.run_demo --map data/custom/tiny.map --scen data/custom/tiny.scen --agents 5 --algorithm ICBS --no-animate
+```
+
+Inspect all demo options:
 
 ```bash
-python3 -m scripts.analyze_results --help
+.venv/bin/python -m scripts.run_demo --help
+```
+
+### 6.2 Run Benchmarks (`scripts.run_benchmark`)
+
+`scripts.run_benchmark` evaluates multiple solvers on identical MovingAI instances across maps, scenario families (`even` and `random`), and agent-count lists, then saves the raw CSV (`results/benchmark_raw.csv`) and automatically prints & saves the comparison summary (`results/benchmark_summary.csv`).
+
+#### Run the full configured suite (`configs/benchmark_config.py`)
+
+```bash
+.venv/bin/python -m scripts.run_benchmark
+```
+
+#### Compare all 4 algorithms across multiple maps with separate agent lists for `even` and `random`
+
+```bash
+.venv/bin/python -m scripts.run_benchmark \
+  --maps random-32-32-10 maze-32-32-4 room-32-32-4 warehouse \
+  --scen-types even random \
+  --even-agents 5 10 15 20 \
+  --random-agents 5 10 20 30 \
+  --instances 5 \
+  --algorithms PrioritizedPlanning CBS ECBS ICBS \
+  --timeout 30
+```
+
+#### Run specific scenario IDs on one or more maps
+
+```bash
+.venv/bin/python -m scripts.run_benchmark \
+  --maps maze-32-32-4 warehouse \
+  --scen-types even random \
+  --scenarios 1 2 5 \
+  --agents 5 10 15 \
+  --algorithms PrioritizedPlanning ECBS ICBS \
+  --timeout 20
+```
+
+#### Useful Benchmark Flags
+
+| Flag | Description |
+|---|---|
+| `--list` | List all discovered MovingAI datasets and exit |
+| `--maps ...` | Select one or more datasets (e.g. `maze-32-32-4 room-32-32-4 warehouse`) |
+| `--scen-types ...` | Choose `even`, `random`, or `even random` |
+| `--agents ...` | Agent count list applied to all selected scenario types |
+| `--even-agents ...` | Override agent count list specifically for `even` scenarios |
+| `--random-agents ...` | Override agent count list specifically for `random` scenarios |
+| `--scenarios ...` | Explicit scenario IDs (e.g. `1 2 3`) |
+| `--instances N` | Use the first `N` `.scen` files per `(scenario_type, agent_count)` |
+| `--algorithms ...` | Subset of solvers (`PrioritizedPlanning`, `CBS`, `ECBS`, `ICBS`) |
+| `--timeout SEC` | Per-run timeout in seconds |
+| `--no-diagonal` | Switch from 8-direction to 4-direction movement |
+| `--append` | Append to `--output` CSV instead of overwriting it |
+| `--no-summary` | Skip automatic summary table generation after completion |
+
+### 6.3 Analyze Results (`scripts.analyze_results`)
+
+Re-run summary aggregation and side-by-side comparison tables (Success Rate %, Median Runtime, Median SOC) on any raw benchmark CSV:
+
+```bash
+.venv/bin/python -m scripts.analyze_results --input results/benchmark_raw.csv --output results/benchmark_summary.csv
 ```
 
 ## 7. Solver Interface
